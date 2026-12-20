@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// 横屏下取景框与控制区的位置。纯计算，便于对各种机型做自动检查。
