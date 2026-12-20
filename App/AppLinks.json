@@ -1,0 +1,16 @@
+{
+  "updateRepo": "",
+  "appStoreID": "",
+  "groups": [
+    { "title": "交流群", "detail": "看新版本、晒照片、提建议", "url": "", "qr": true }
+  ],
+  "follow": [
+    { "title": "关注作者", "detail": "最新样张和更新", "url": "" }
+  ],
+  "support": [
+    { "title": "支持开发", "detail": "喜欢的话请作者喝杯茶", "url": "", "qr": true }
+  ],
+  "credits": [
+    { "title": "功能参考：Hassle Kam.", "detail": "Yume. System / Đỗ Đạt 的 Android 相机项目", "url": "https://github.com/minhdat5122010-dev/XPAN-MODE." }
+  ]
+}
