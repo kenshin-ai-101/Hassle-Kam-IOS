@@ -3,8 +3,8 @@
 // 你的开发者团队 ID（Xcode › Settings › Accounts 里可以看到）。也可以留空，在 Signing 页面里选。
 DEVELOPMENT_TEAM =
 
-// 改成你自己的唯一标识，例如 com.yourname.hengjuan
-HJ_BUNDLE_ID = com.example.hengjuan
+// 改成你自己的唯一标识，例如 com.yourname.hasslekam
+HK_BUNDLE_ID = com.example.hasslekam
 
 // 小部件与 App 共享数据用，随上面自动变化
-HJ_APP_GROUP = group.$(HJ_BUNDLE_ID)
+HK_APP_GROUP = group.$(HK_BUNDLE_ID)

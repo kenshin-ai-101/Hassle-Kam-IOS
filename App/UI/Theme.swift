@@ -1,105 +1,48 @@
-import HengjuanCore
+import LunaCore
 import SwiftUI
 
-/// 视觉取自手卷：墨色机身、旧纸色文字、石绿作唯一强调色，朱砂只用于“正在曝光”。
+/// 颜色取自参考项目 Theme 与 X2dPalette。
 enum Theme {
-    static let ink = Color(red: 0.062, green: 0.070, blue: 0.067)
-    static let pine = Color(red: 0.075, green: 0.125, blue: 0.110)
-    static let raised = Color(red: 0.125, green: 0.137, blue: 0.131)
-    static let line = Color.white.opacity(0.10)
-    static let paper = Color(red: 0.925, green: 0.900, blue: 0.840)
-    static let faint = Color(red: 0.925, green: 0.900, blue: 0.840).opacity(0.58)
-    static let jade = Color(red: 0.400, green: 0.745, blue: 0.620)
-    static let cinnabar = Color(red: 0.815, green: 0.290, blue: 0.215)
+    static let orange = Color(hex: 0xF47B20)
+    static let red = Color(hex: 0xFF3B30), green = Color(hex: 0x34C759)
+    static func background(classic: Bool, light: Bool) -> Color { classic ? (light ? Color(hex: 0xE4E4E8) : Color(hex: 0x1F1F21)) : (light ? Color(hex: 0xF6F6F8) : .black) }
+    static func ink(_ light: Bool) -> Color { light ? Color(hex: 0x111114) : .white }
+    static func sub(_ light: Bool) -> Color { light ? Color(hex: 0x6C6C74) : Color(hex: 0x9C9CA4) }
+    static func card(_ light: Bool) -> Color { light ? Color(hex: 0xF1F1F4) : Color(hex: 0x17171A) }
+    static func line(_ light: Bool) -> Color { light ? .black.opacity(0.12) : .white.opacity(0.14) }
 
-    static func chassis(_ t: AppSettings.DeckTone) -> Color { t == .ink ? ink : pine }
-    static func mono(_ s: CGFloat, _ w: Font.Weight = .medium) -> Font { .system(size: s, weight: w, design: .rounded).monospacedDigit() }
-}
-
-struct IconKey: View {
-    var icon: String
-    var label: String
-    var active = false
-    var size: CGFloat = 40
-    var action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: size * 0.42, weight: .medium))
-                .foregroundStyle(active ? Theme.ink : Theme.paper)
-                .frame(width: size, height: size)
-                .background(active ? Theme.jade : Theme.raised, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(active ? .isSelected : [])
+    /// X2D II 机身配色：灰色和“松石绿”两款。
+    struct X2D { let green: Bool
+        func pick(_ grey: UInt32, _ g: UInt32) -> Color { Color(hex: green ? g : grey) }
+        var body: [Color] { green ? [0x43534E, 0x37443D, 0x28332F].map { Color(hex: $0) } : [0x858588, 0x767678, 0x68686B].map { Color(hex: $0) } }
+        var slab: Color { pick(0x4C4C4C, 0x0D1615) }
+        var grip: [Color] { green ? [0x1B251F, 0x1F2A24, 0x1E2923].map { Color(hex: $0) } : [0x434146, 0x4C494D, 0x4A484C].map { Color(hex: $0) } }
+        var key: [Color] { green ? [0x2E3A34, 0x263029, 0x19231E].map { Color(hex: $0) } : [0x484749, 0x3F3E3E, 0x363536].map { Color(hex: $0) } }
+        var side: [Color] { green ? [0x4B5751, 0x3E4944, 0x2F3A36].map { Color(hex: $0) } : [0x5A5A5C, 0x4D4D4D, 0x434345].map { Color(hex: $0) } }
+        var sideFace: Color { pick(0x131313, 0x0F1A17) }
+        var popup: Color { pick(0xF2232226, 0xF21B2621) }
+        var popupEdge: Color { pick(0x45444A, 0x354941) }
+        var modeBox: [Color] { green ? [0x2A3A35, 0x1B2724].map { Color(hex: $0) } : [0x3E3D41, 0x2C2B2E].map { Color(hex: $0) } }
     }
 }
 
-struct PressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.94 : 1).opacity(configuration.isPressed ? 0.8 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+extension Color {
+    /// 0xRRGGBB，或带透明度的 0xAARRGGBB。
+    init(hex v: UInt32) {
+        let a = v > 0xFFFFFF ? Double(v >> 24) / 255 : 1
+        self.init(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, opacity: a)
     }
 }
 
-struct Chip: View {
-    var text: String
-    var active = false
-    var action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Text(text).font(Theme.mono(13)).foregroundStyle(active ? Theme.ink : Theme.paper).lineLimit(1).fixedSize()
-                .padding(.horizontal, 12).frame(height: 30)
-                .background(active ? Theme.jade : Theme.raised, in: Capsule())
-                .frame(minHeight: 40).contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
+extension View {
+    /// 以左上角坐标和尺寸摆放，单位为点。
+    func frame(_ r: CGRect) -> some View { frame(width: max(0, r.width), height: max(0, r.height)).position(x: r.midX, y: r.midY) }
+    func pressable(_ scale: CGFloat = 0.92) -> some View { buttonStyle(Press(scale: scale)) }
 }
+struct Press: ButtonStyle { var scale: CGFloat
+    func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? scale : 1).animation(.easeOut(duration: 0.12), value: c.isPressed) } }
 
-/// 带数值的滑杆。双击回到默认值。
-struct ValueSlider: View {
-    var title: String
-    @Binding var value: Float
-    var range: ClosedRange<Float>
-    var neutral: Float = 0
-    var text: (Float) -> String
-    var body: some View {
-        VStack(spacing: 2) {
-            HStack {
-                Text(title).foregroundStyle(Theme.paper)
-                Spacer()
-                Text(text(value)).foregroundStyle(value == neutral ? Theme.faint : Theme.jade)
-            }
-            .font(Theme.mono(13))
-            GeometryReader { g in
-                let w = max(1, g.size.width), span = range.upperBound - range.lowerBound
-                let x = CGFloat((value - range.lowerBound) / span) * w, x0 = CGFloat((neutral - range.lowerBound) / span) * w
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.line).frame(height: 3)
-                    Capsule().fill(Theme.jade).frame(width: abs(x - x0), height: 3).offset(x: min(x, x0))
-                    Circle().fill(Theme.paper).frame(width: 18, height: 18).offset(x: x - 9)
-                }
-                .frame(height: g.size.height)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { d in
-                    var v = range.lowerBound + Float(clamp(d.location.x / w, 0, 1)) * span
-                    if abs(v - neutral) < span * 0.02 { v = neutral }      // 中点吸附
-                    if v != value { value = v }
-                })
-                .simultaneousGesture(TapGesture(count: 2).onEnded { value = neutral })
-            }
-            .frame(height: 30)
-        }
-        .accessibilityElement()
-        .accessibilityLabel(title)
-        .accessibilityValue(text(value))
-        .accessibilityAdjustableAction { dir in
-            let s = (range.upperBound - range.lowerBound) / 20
-            value = clamp(value + (dir == .increment ? s : -s), range.lowerBound, range.upperBound)
-        }
-    }
-}
+extension CGRect { init(cx: CGFloat, cy: CGFloat, w: CGFloat, h: CGFloat) { self.init(x: cx - w / 2, y: cy - h / 2, width: w, height: h) } }
+
+/// 参考项目所有文字都经过 tr()。
+func T(_ s: String, _ a: Any...) -> String { a.isEmpty ? tr(s) : a.count == 1 ? tr(s, a[0]) : tr(s, a[0], a[1]) }

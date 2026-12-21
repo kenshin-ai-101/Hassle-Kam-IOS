@@ -2,15 +2,46 @@ import AVKit
 import SwiftUI
 import UIKit
 
-/// 音量键、操作按钮与相机控制按钮。系统只允许把它们用于拍摄。
-struct VolumeShutter: UIViewRepresentable {
-    var action: () -> Void
+/// 实体按键，照参考项目 MainActivity.onKeyDown / onKeyUp：
+/// 音量减短按拍照、长按（0.42 秒）开关 LUNA.FR；音量加短按换光圈、长按换机身。
+/// iOS 17.2 起，AVCaptureEventInteraction 的 primary 对应音量减（以及操作按钮、相机控制），secondary 对应音量加。
+struct HardwareKeys: UIViewRepresentable {
+    var down: (_ long: Bool) -> Void
+    var up: (_ long: Bool) -> Void
+    var enabled: () -> Bool
+    final class Coordinator {
+        var parent: HardwareKeys
+        var timers: [Bool: Task<Void, Never>] = [:], fired: [Bool: Bool] = [:]
+        init(_ p: HardwareKeys) { parent = p }
+        @MainActor func handle(_ e: AVCaptureEvent, isDown: Bool) {
+            switch e.phase {
+            case .began:
+                guard parent.enabled() else { return }
+                timers[!isDown]?.cancel(); timers[!isDown] = nil; fired[!isDown] = nil     // 另一个键按下时取消它的长按
+                fired[isDown] = false
+                timers[isDown] = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(420))
+                    guard let self, !Task.isCancelled, self.fired[isDown] == false else { return }
+                    self.fired[isDown] = true
+                    isDown ? self.parent.down(true) : self.parent.up(true)
+                }
+            case .ended:
+                timers[isDown]?.cancel(); timers[isDown] = nil
+                defer { fired[isDown] = nil }
+                guard fired[isDown] == false, parent.enabled() else { return }
+                isDown ? parent.down(false) : parent.up(false)
+            default:
+                timers[isDown]?.cancel(); timers[isDown] = nil; fired[isDown] = nil
+            }
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> UIView {
-        let v = UIView()
-        v.addInteraction(AVCaptureEventInteraction { event in if event.phase == .began { action() } })
+        let v = UIView(), c = context.coordinator
+        v.addInteraction(AVCaptureEventInteraction(primary: { e in c.handle(e, isDown: true) }, secondary: { e in c.handle(e, isDown: false) }))
         return v
     }
-    func updateUIView(_ v: UIView, context: Context) {}
+    func updateUIView(_ v: UIView, context: Context) { context.coordinator.parent = self }
 }
 
 /// 报告当前是哪一侧横屏。true 表示界面处于 landscapeLeft（后摄画面需要转 180°）。

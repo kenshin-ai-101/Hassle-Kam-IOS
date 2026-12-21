@@ -1,178 +1,143 @@
 import AVFoundation
-import CoreImage
-import HengjuanCore
+import LunaCore
 import Observation
 import SwiftUI
 import UIKit
 
-/// 定时曝光期间，照片一到就在这里对齐叠加，不囤积原图。
-private actor StackSession {
-    private var stacker: FrameStacker?
-    private let mode: CaptureMode
-    init(_ m: CaptureMode) { mode = m }
-    func add(_ p: PixelImage) {
-        if let s = stacker { s.add(p) } else { stacker = FrameStacker(first: p, mode: mode == .trail ? .trail : .average) }
-    }
-    func take() -> FrameStacker? { defer { stacker = nil }; return stacker }
-}
-
 @MainActor @Observable
 final class CameraModel {
     enum Access { case unknown, granted, denied }
-    enum Panel: Equatable { case styles, adjust, modes }
-    struct Toast: Equatable { var text: String; var isError = false; var id = UUID() }
-    struct Pano: Equatable { var progress: Double = 0; var direction: Double = 0; var tooFast = false }
+    enum Panel: Equatable { case filters, edit }
+    enum Sheet: String, Identifiable { case capture, other, nightArt, effects, frames, settings, review, community, news; var id: String { rawValue } }
+    enum Intro: Equatable { case first, updated, replay }
+    enum Boot: Equatable { case off, standby, running(Date) }
+    struct Toast: Equatable { var text: String, id = UUID() }
+    /// wanted：用户选的扫动方向，1 向右、-1 向左。
+    struct Pano: Equatable { enum Phase: Equatable { case idle, sweeping, stitching(Int) }; var phase = Phase.idle, wanted = 1, direction = 0, progress = 0.0, pitch = 0.0, frames = 0 }
+    struct Stack: Equatable { var long: Bool, started = Date(), total: Double, frames = 0, stopping = false }
+    struct Guide: Equatable { enum Phase: Equatable { case scanning(String), orient(portrait: Bool), guiding, locked, optimal }
+        var phase: Phase, advice: FrameAdvice? = nil, dx = 0.0, dy = 0.0, zoomText = "", poseText = "", poseOK = false, poseIcon = "", filterApplied = false }
 
     // MARK: 状态
     var access: Access = .unknown
-    var settings = AppSettings.load() { didSet { if settings != oldValue { settings.save(); settingsChanged(from: oldValue) } } }
-    let library = StyleLibrary()
-
+    var settings = Settings.load() { didSet { if settings != oldValue { settings.save(); changed(from: oldValue) } } }
+    let library = Library()
     private(set) var stops: [ZoomStop] = []
     private(set) var stop: ZoomStop?
-    private(set) var digital: CGFloat = 1       // 在当前焦段上继续放大
+    private(set) var zoom: Double = 1               // 在当前焦段上继续放大
     private(set) var readout = Readout()
     private(set) var roll: Float = 0
     private(set) var pitch: Float = 0
-    private(set) var scene: SceneStats?
-    private(set) var advice: CompositionAdvice?
-    private(set) var swatch: PixelImage?
-
+    private(set) var hdrActive = false
+    private(set) var hdrReading: HDRReading?
     private(set) var isCapturing = false
+    private(set) var fx = 0          // 快门动画序号
+    private(set) var started: Date?
     private(set) var developing = 0
-    private(set) var timed: Double?             // 定时曝光进度 0…1
-    private(set) var pano: Pano?
+    private(set) var percent = 0
+    private(set) var doneFlash = false
+    private(set) var stack: Stack?
+    var pano = Pano()
+    private(set) var guide: Guide?
+    /// 音量键提示弹窗。startScan：关掉后开始 LUNA.FR 分析；closing：正在播放收起动画。
+    struct VolHint: Equatable { var startScan = false, closing = false }
+    private(set) var volHint: VolHint?
     private(set) var countdown: Double?
-    private(set) var hasFirstExposure = false
+    private(set) var doubleOverlay: UIImage?
     private(set) var last: Developed?
-    private(set) var flash = false              // 快门反馈
-    var toast: Toast?
-    var panel: Panel? { didSet { if panel != .styles { swatch = nil } } }      // 下次打开时用新画面做缩略图
-    enum Intro: Equatable { case first, updated, replay }
-    enum Boot: Equatable { case off, standby, running(Date) }
+    private(set) var remaining = 0
+    private(set) var splash: String?
+    private(set) var focusMark: CGPoint?
     private(set) var intro: Intro?
     private(set) var boot: Boot = .off
-    private(set) var holidayActive = false
+    private(set) var importing = false
+    /// 换镜头时的转场动画（设置里选“变焦模糊”或“快门帘”）。
+    private(set) var lensFx = 0
+    /// LUNA.FR 自动对焦期间不响对焦声（参考项目 lfSuppressFocusSoundUntilMs）。
+    private var quietFocusUntil = Date.distantPast
+    var lutMode = false
+    var toast: Toast?
+    var panel: Panel?
+    var sheet: Sheet?
+    var showModes = false
+    var showStops = false
     var update: ReleaseInfo?
-    var showSettings = false
-    var showReview = false
     var timerSeconds: Double = 0
-
-    // 手动参数。nil 表示自动
-    var ev: Float = 0 { didSet { engine.setBias(ev) } }
-    var manualSeconds: Double? { didSet { pushExposure() } }
-    var manualISO: Float? { didSet { pushExposure() } }
-    var kelvin: Float? { didSet { engine.setWhiteBalance(kelvin: kelvin) } }
-    var focus: Float? { didSet { engine.setManualFocus(focus); finder.update { [focus] in $0.peaking = focus != nil } } }
-    private(set) var focusMark: CGPoint?
+    /// 编辑面板里点了“保存为滤镜”，滤镜面板打开后弹出命名框。
+    var requestSave = false
 
     @ObservationIgnored let engine = CameraEngine()
     @ObservationIgnored let finder: FinderRenderer
-    @ObservationIgnored private let pipeline: PhotoPipeline
-    @ObservationIgnored private let motion = MotionMonitor()
+    @ObservationIgnored private let lab: PhotoLab
+    @ObservationIgnored let motion = MotionMonitor()
     @ObservationIgnored private var poll: Task<Void, Never>?
     @ObservationIgnored private var tail: Task<Void, Never>?
     @ObservationIgnored private var timerTask: Task<Void, Never>?
-    @ObservationIgnored private var stopEarly = false
-    @ObservationIgnored private var firstShot: CapturedShot?
-    @ObservationIgnored private var lastSubject = Date.distantPast
+    @ObservationIgnored private var guideTask: Task<Void, Never>?
     @ObservationIgnored private var markTask: Task<Void, Never>?
-    @ObservationIgnored private var torchOn = false
+    @ObservationIgnored private var stopEarly = false
+    @ObservationIgnored private var hits = 0
+    @ObservationIgnored private var misses = 0
+    @ObservationIgnored private var wasFocusing = false
+    @ObservationIgnored private var torch = false
+    @ObservationIgnored private var doubleBase: (path: String, rotation: Int)?
+    @ObservationIgnored private var sweep = (yaw: 0.0, pitch: 0.0, roll: 0.0, abort: String?.none)
+    @ObservationIgnored private var guideState = (pan: 0.0, tilt: 0.0, h: 1.0, v: 0.6, hold: 0.0, pitch0: Float(0), ratio: 1.0, offset: 0, recon: false, previous: LookState?.none)
 
-    var format: FrameFormat { settings.body == .scroll ? .pano65x24 : settings.folioFormat }
+    var format: FrameFormat { settings.format }
+    var isX2D: Bool { settings.isX2D }
     var mode: CaptureMode { settings.mode }
-    var look: Look { get { settings.look } set { settings.look = newValue } }
-    var limits: ExposurePlan.Limits { engine.exposureLimits() }
-    var rawAvailable: Bool { engine.supportsRAW }
-    var zoomLabel: String { LensMath.label((stop?.ratio ?? 1) * Double(digital)) }
-    var focal35: Int { Int((Double(stop?.focal35 ?? 24) * Double(digital)).rounded()) }
+    var ratio: Double { (stop?.ratio ?? 1) * zoom }
+    var focal35: Double { Double(stop?.focal35 ?? 24) * zoom }
+    var manual: Bool { settings.cam.isManualExposure }
+    var rawAvailable: Bool { engine.supportsRAW && (stop?.factor ?? 1) == 1 }
+    var limits: ExposureLimits { engine.exposureLimits() }
+    var lutName: String? { settings.look.lutID.flatMap { id in library.luts.first { $0.id == id }?.name } }
+    var filterName: String { lutName ?? settings.presetID.flatMap { id in library.presets.first { $0.id == id }?.name } ?? Filters.names[min(settings.look.filter, Filters.names.count - 1)] }
 
     init() {
+        FrameCodec.install()
         let r = LookRenderer()
-        finder = FinderRenderer(renderer: r)
-        pipeline = PhotoPipeline(renderer: r)
+        finder = FinderRenderer(renderer: r); lab = PhotoLab(renderer: r)
+        library.prepare(settings.look.lutID)
         engine.onFrame = { [finder] in finder.consume($0) }
-        finder.onAnalysis = { [weak self] px in self?.analyze(px) }
-        let seen = UserDefaults.standard.string(forKey: "introVersion")
-        intro = seen == nil ? .first : seen != AppInfo.version ? .updated : nil
-        if settings.body == .folio, !UserDefaults.standard.bool(forKey: "folioBooted") { boot = .standby }
+        finder.onHDR = { [weak self] h in Task { @MainActor in self?.scanned(h) } }
+        intro = settings.introVersion.isEmpty ? .first : settings.introVersion != AppInfo.version ? .updated : nil
+        if isX2D, !settings.x2dBooted { boot = .standby }
         syncFinder()
     }
 
     // MARK: 生命周期
 
     func launch() async {
-        refreshHoliday()
-        // 开卷动画期间不启动相机，也不弹权限请求
-        if intro != nil { return }
+        motion.start()
+        if intro != nil { return }         // 引导页期间不启动相机，也不弹权限请求
         if access != .granted {
             switch AVCaptureDevice.authorizationStatus(for: .video) {
             case .authorized: access = .granted
             case .notDetermined: access = await AVCaptureDevice.requestAccess(for: .video) ? .granted : .denied
-            default: access = .denied
-            }
+            default: access = .denied }
         }
         guard access == .granted else { return }
         if stops.isEmpty { stops = engine.discover(); stop = stops.first { $0.ratio == 1 } ?? stops.first }
-        guard let stop else { say(CameraError.noCamera.localizedDescription, error: true); return }
-        do {
-            try await engine.start(stop: stop, resolution: resolution, live: mode == .live)
-            restoreControls()
-        } catch { say(error.localizedDescription, error: true) }
-        motion.start()
-        startPolling()
-        checkUpdate()
-        if let id = SharedStore.pendingStyleID { SharedStore.pendingStyleID = nil; if let s = library.style(id) { select(s) } }
-    }
-
-    // MARK: 开卷、开机与更新
-
-    func finishIntro(body: CameraBody?) {
-        UserDefaults.standard.set(AppInfo.version, forKey: "introVersion")
-        intro = nil
-        if let b = body { setBody(b) }
-        Task { await launch() }
-    }
-    func replayIntro() { showSettings = false; panel = nil; intro = .replay }
-    /// 飘雪跟随手机倾斜。开卷动画时相机还没启动，需要单独打开传感器。
-    var tilt: Float { motion.roll }
-    func startMotion() { motion.start() }
-
-    func refreshHoliday() { let on = settings.holiday.isActive(on: Date()); if on != holidayActive { holidayActive = on } }
-
-    /// 册页第一次打开要长按快门“开机”，之后长按快门可以重播。
-    func powerOn() {
-        guard settings.body == .folio, !isCapturing, countdown == nil else { return }
-        if case .running = boot { return }
-        boot = .running(Date())
-        Haptics.shutter(settings.haptics); Sounds.play(.boot, enabled: settings.sounds)
-        Task {
-            try? await Task.sleep(for: .seconds(BootView.duration))
-            boot = .off
-            UserDefaults.standard.set(true, forKey: "folioBooted")
-        }
-    }
-    func resetBoot() { UserDefaults.standard.set(false, forKey: "folioBooted"); if settings.body == .folio { boot = .standby } }
-
-    private func checkUpdate() {
-        guard settings.autoUpdateCheck else { return }
+        guard let stop else { say(CameraError.noCamera.localizedDescription); return }
+        do { try await engine.start(stop: stop, live: mode == .liveArt); restoreControls() } catch { say(error.localizedDescription) }
+        startPolling(); countRemaining()
+        if let i = SharedStore.pendingFilter { SharedStore.pendingFilter = nil; selectFilter(i) }
         Task { if case .available(let r) = await UpdateChecker.shared.check(manual: false) { update = r } }
     }
-
     func suspend() {
-        stopEarly = true
-        timerTask?.cancel(); timerTask = nil; countdown = nil
-        poll?.cancel(); poll = nil
-        motion.stop()
-        engine.stop()
+        stopEarly = true; timerTask?.cancel(); timerTask = nil; countdown = nil; stopGuide()
+        poll?.cancel(); poll = nil; motion.stop(); engine.stop()
     }
-
+    /// 参考项目打开设置时会暂停相机。
+    func pauseForSheet(_ on: Bool) { if on { engine.stop() } else if access == .granted, let stop { Task { try? await engine.start(stop: stop, live: mode == .liveArt); restoreControls() } } }
     func open(_ url: URL) {
         guard let l = DeepLink.parse(url) else { return }
         if let b = l.body.flatMap(CameraBody.init) { setBody(b) }
-        if let m = l.mode.flatMap(CaptureMode.init) { setMode(m) }
+        if let m = l.mode.flatMap(CaptureMode.init), m != mode { if m == .normal { settings.mode = .normal } else { toggle(m) } }
+        if let i = SharedStore.pendingFilter { SharedStore.pendingFilter = nil; selectFilter(i) }
     }
-
     func setInterfaceFlipped(_ f: Bool) { motion.flipped = f; engine.setPreviewFlipped(f) }
 
     private func startPolling() {
@@ -180,369 +145,551 @@ final class CameraModel {
         poll = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let r = self.engine.readout()
-                if r != self.readout { self.readout = r }
-                let a = (self.motion.roll * 5).rounded() / 5, b = (self.motion.pitch * 5).rounded() / 5
-                if a != self.roll { self.roll = a }
-                if b != self.pitch { self.pitch = b }
-                try? await Task.sleep(for: .milliseconds(100))
+                let r = engine.readout()
+                if r != readout { readout = r; finder.update { $0.iso = Int(r.iso); $0.seconds = r.seconds } }
+                if wasFocusing, !r.isFocusing, focusMark != nil, settings.focusSound, Date() >= quietFocusUntil { Sounds.play(.focus, settings, volume: 0.9) }
+                wasFocusing = r.isFocusing
+                let a = (motion.roll * 5).rounded() / 5, b = (motion.pitch * 5).rounded() / 5
+                if a != roll { roll = a }
+                if b != pitch { pitch = b }
+                try? await Task.sleep(for: .milliseconds(90))
             }
         }
     }
+    private func countRemaining() {
+        let free = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
+        remaining = min(9999, Int(free / 9_000_000))
+    }
 
-    private func settingsChanged(from old: AppSettings) {
-        if resolution != Self.resolution(old) { engine.setResolution(resolution) }
-        if settings.holiday != old.holiday { refreshHoliday() }
-        if (settings.mode == .live) != (old.mode == .live) { engine.setLive(settings.mode == .live) }
-        if settings.flash != old.flash { updateTorch() }
-        if settings.assistant != old.assistant, !settings.assistant { advice = nil }
-        if settings.mode != old.mode || settings.body != old.body || settings.folioFormat != old.folioFormat { cancelDouble() }
-        if settings.look.style.id != old.look.style.id { SharedStore.currentStyleID = settings.look.style.id }
+    private func changed(from old: Settings) {
+        if (mode == .liveArt) != (old.mode == .liveArt) { engine.setLive(mode == .liveArt) }
+        if settings.flash != old.flash { syncTorch() }
+        if settings.cam != old.cam { applyCam(old.cam) }
+        if mode != .double || settings.body != old.body || settings.wide169 != old.wide169 { dropDouble() }
+        if settings.look.filter != old.look.filter || settings.body != old.body { SharedStore.currentFilter = settings.look.filter; SharedStore.reload() }
+        if settings.hdr != old.hdr { hits = 0; misses = 0; hdrActive = settings.hdr == 1 }
         syncFinder()
     }
-
-    private static func resolution(_ s: AppSettings) -> CameraEngine.Resolution { s.mode == .ultra ? .mp48 : s.resolution }
-    private var resolution: CameraEngine.Resolution { Self.resolution(settings) }
-
     private func syncFinder() {
-        let l = settings.look, lut = library.lut(l.lutID), f = format, ap = settings.aperture
-        finder.update { $0.look = l; $0.lut = lut; $0.format = f; $0.aperture = ap; if ap == .off { $0.lights = [] } }
+        let l = settings.look, f = format, z = CGFloat(zoom), s = isX2D || settings.star > 0 ? settings.star : 0
+        finder.update { $0.look = l; $0.format = f; $0.zoom = z; $0.star = s }
     }
+    private func syncTorch() { let on = settings.flash == 2; if on != torch { torch = on; engine.setTorch(on) } }
+    private func applyCam(_ old: CamParams?) {
+        let c = settings.cam
+        if c.isManualExposure { engine.setManualExposure(seconds: c.seconds ?? readout.seconds, iso: c.iso ?? readout.iso) } else { if old?.isManualExposure ?? true { engine.setAutoExposure() }; engine.setBias(c.ev) }
+        if old?.wb != c.wb { engine.setWhiteBalance(kelvin: c.wb.flatMap { w in CamParams.whites.first { $0.id == w }?.kelvin }) }
+        if old?.focus != c.focus { engine.setManualFocus(c.focus) }
+    }
+    /// 换镜头后新设备是全自动状态，把已设定的参数重新写进去。
+    private func restoreControls() { applyCam(nil); torch = false; syncTorch(); syncFinder() }
 
-    private func updateTorch() {
-        let on = settings.flash == .torch
-        if on != torchOn { torchOn = on; engine.setTorch(on) }
+    func say(_ t: String) {
+        let n = Toast(text: t); toast = n
+        Task { try? await Task.sleep(for: .seconds(t.count > 24 ? 3.2 : 2)); if toast?.id == n.id { toast = nil } }
     }
+    private func show(_ t: String) { splash = t; Task { try? await Task.sleep(for: .seconds(1.5)); if splash == t { splash = nil } } }
 
-    func say(_ t: String, error: Bool = false) {
-        let n = Toast(text: t, isError: error)
-        toast = n
-        Task { try? await Task.sleep(for: .seconds(error ? 4 : 2)); if toast?.id == n.id { toast = nil } }
-    }
+    // MARK: 引导与开机
 
-    // MARK: 操作
-
-    func setBody(_ b: CameraBody) {
-        guard b != settings.body, !isCapturing else { return }
-        settings.body = b
-        boot = b == .folio && !UserDefaults.standard.bool(forKey: "folioBooted") ? .standby : .off
-        if !settings.mode.isAvailable(on: b) { settings.mode = .standard }
-    }
-    func setMode(_ m: CaptureMode) {
-        guard !isCapturing else { return }
-        guard m.isAvailable(on: settings.body) else { say("\(m.title)只能在长卷机身上使用"); return }
-        if m == .live, !engine.supportsLive { say("这颗镜头不支持实况照片"); return }
-        if m == .rawClean, !engine.supportsRAW, (stop?.factor ?? 1) == 1, digital == 1 { say("这颗镜头不提供 RAW 数据"); return }
-        settings.mode = m
-    }
-    func select(_ s: FilmStyle) {
-        var l = look
-        l.style = s; l.strength = 1; l.palette = PalettePoint()
-        look = l
-        Haptics.tick(settings.haptics)
-    }
-    func selectLUT(_ id: String?) {
-        if let id, library.lut(id) == nil { say("这个 LUT 文件已损坏，请删除后重新导入", error: true); return }
-        look.lutID = id; look.lutAmount = 1
-    }
-
-    func choose(_ s: ZoomStop) {
-        guard s != stop, !isCapturing else { return }
-        stop = s; digital = 1
-        Haptics.tick(settings.haptics)
+    func finishIntro(body: CameraBody?) {
+        settings.introVersion = AppInfo.version; intro = nil
+        if let body { setBody(body) }
+        Task { await launch() }
+        // 参考项目 onIntroComplete：引导结束 520 ms 后弹出音量键提示
         Task {
-            do { try await engine.start(stop: s, resolution: resolution, live: mode == .live); restoreControls() }
-            catch { say(error.localizedDescription, error: true) }
+            try? await Task.sleep(for: .milliseconds(520))
+            guard intro == nil, sheet != .settings, volHint == nil else { return }
+            settings.lunaFrVolHintSeen = AppInfo.version
+            volHint = VolHint()
         }
     }
-    /// 换镜头后新设备是全自动状态，把用户锁定的参数重新写进去。
-    private func restoreControls() {
-        engine.setBias(ev)
-        if manualSeconds != nil || manualISO != nil { pushExposure() }
-        if kelvin != nil { engine.setWhiteBalance(kelvin: kelvin) }
-        if focus != nil { engine.setManualFocus(focus) }
-        torchOn = false; updateTorch()
+
+    // MARK: 音量键提示弹窗（参考项目 AiButtonIntroModal）
+
+    /// 点 LUNA.FR 待机按钮：本版本还没看过提示就先弹出，关掉后再开始分析（参考项目 lunaFrame.onStartScan）。
+    func tapLunaIdle() {
+        if settings.lunaFrVolHintSeen != AppInfo.version {
+            settings.lunaFrVolHintSeen = AppInfo.version
+            volHint = VolHint(startScan: true)
+        } else { startGuide() }
+    }
+    /// 收起动画 220 ms 结束后才移除并执行后续（原版 dismiss 的 withEndAction）。
+    func dismissVolHint(invokeCallback: Bool = true) {
+        guard var h = volHint, !h.closing else { return }
+        h.closing = true; volHint = h
+        Task {
+            try? await Task.sleep(for: .milliseconds(220))
+            volHint = nil
+            if invokeCallback, h.startScan { startGuide() }
+        }
+    }
+    /// LUNA.FR 待机按钮是否显示（参考项目 syncLunaFrameUi：X2D 开机画面期间隐藏，分析中换成引导界面）。
+    var showsLunaIdle: Bool { guide == nil && boot == .off && intro == nil }
+    func replayIntro() { sheet = nil; panel = nil; engine.stop(); intro = .replay }
+    var tilt: Float { motion.roll }
+    func powerOn() {
+        guard isX2D, boot == .standby else { return }
+        boot = .running(Date()); Haptics.shutter()   // 原版开机动画没有声音
+        Task { try? await Task.sleep(for: .seconds(BootScreen.duration)); boot = .off; settings.x2dBooted = true }
+    }
+    func resetBoot() { settings.x2dBooted = false; sheet = nil; if isX2D { boot = .standby } }
+
+    // MARK: 机身与模式
+
+    func setBody(_ b: CameraBody) {
+        guard b != settings.body else { return }
+        guard !isCapturing else { say(tr("Đang chụp, thử lại sau giây lát")); return }
+        panel = nil; stopGuide()
+        settings.body = b
+        if b == .x2d, mode == .pano { settings.mode = .normal }
+        boot = b == .x2d && !settings.x2dBooted ? .standby : .off
+        Haptics.tick()
+    }
+    func toggle169() {
+        guard !isCapturing else { say(tr("Đang chụp, thử lại sau giây lát")); return }
+        settings.wide169.toggle(); if settings.wide169, mode == .up { settings.mode = .normal }
+        stopGuide()
     }
 
-    func setDigital(_ z: CGFloat) {
-        guard let s = stop, !isCapturing else { return }
-        digital = clamp(z, 1, 6 / max(1, s.factor))
-        engine.setZoom(s.factor * digital)
+    /// 打开或关闭一种模式。互斥关系和提示文字与参考项目各 toggle 函数相同。
+    func toggle(_ m: CaptureMode) {
+        guard !isCapturing else { say(tr("Đang chụp, thử lại sau giây lát")); return }
+        let old = mode
+        if m == old {
+            settings.mode = .normal
+            switch m {
+            case .fast: say(tr("Đã tắt Chụp nhanh")); case .double: say(tr("Đã tắt phơi sáng kép")); case .pano: say(tr("Đã tắt Panorama XPAN")); default: break }
+            return
+        }
+        if m == .hqRaw, !rawAvailable { say(tr("Ống kính đang chọn không có RAW")); return }
+        if m == .pano, isX2D { say(tr("Panorama XPAN chỉ khả dụng ở chế độ XPAN")); return }
+        if m == .up, isX2D, settings.wide169 { return }
+        if m == .double, old != .normal { say(tr("Phơi sáng kép chỉ dùng ở chế độ ảnh thường: hãy tắt Chụp nhanh / HQ / Night ART / Live Art trước")); return }
+        if m == .liveArt, !engine.supportsLive { say("这颗镜头不支持实况照片"); return }
+        settings.mode = m; stopGuide()
+        if m == .pano { pano = Pano() }
+        switch m {
+        case .hq, .hqRaw, .up:
+            switch old { case .longExp: say(tr("Đã tắt phơi sáng lâu (HQ dùng bộ ghép riêng)")); case .night: say(tr("Đã tắt thiếu sáng (HQ dùng bộ ghép riêng)")); case .liveArt: say(tr("Đã tắt Live Art (HQ / RAW / UP không đi cùng Live Art)")); default: break }
+            show(m == .up ? "ULTRA PIXEL" : "REAL DETAILS")
+        case .fast: say(tr("Chụp nhanh bật: ưu tiên tốc độ tối đa · dùng ISP của máy"))
+        case .longExp: show("LONG EXPOSURE"); say(tr("Đặt máy lên chân đế hoặc chỗ vững, bấm chụp rồi bấm lại để dừng"))
+        case .night:
+            switch old { case .longExp: say(tr("Đã tắt phơi sáng lâu (không đi cùng thiếu sáng)")); case .hq, .hqRaw, .up: say(tr("Đã tắt chế độ chất lượng cao (thiếu sáng dùng bộ ghép riêng)")); case .liveArt: say(tr("Đã tắt Live Art (không đi cùng Night ART)")); default: break }
+        case .liveArt:
+            let off: String? = old.isHQ ? "HQ / RAW / UP" : old == .night ? tr("Thiếu sáng") : old == .longExp ? tr("Phơi sáng lâu") : old == .fast ? tr("Chụp nhanh") : nil
+            say(off.map { tr("Live Art bật · đã tắt {0}", $0) } ?? tr("Live Art: ảnh thường sẽ kèm ~3s chuyển động"))
+        case .double: say(tr("Phơi sáng kép: chụp ảnh thứ nhất"))
+        case .pano: say(tr("Panorama XPAN bật · full cảm biến 65:24 (thử nghiệm)"))
+        case .normal: break }
+        Haptics.tick()
+    }
+    /// X2D 机身模式按钮的列表。
+    var modeList: [CaptureMode] { var l: [CaptureMode] = [.normal, .fast, .hq, .hqRaw, .up, .night, .liveArt, .double]; if settings.wide169 { l.removeAll { $0 == .up } }; return l }
+    func pickMode(_ m: CaptureMode) {
+        showModes = false
+        if m == .night { sheet = .nightArt; return }
+        if m == mode { return }
+        if m == .normal { settings.mode = .normal } else { if m == .double { settings.mode = .normal }; toggle(m) }
+    }
+    func cycleNight() { let s = CapturePlan.nightSteps; settings.nightSeconds = s[((s.firstIndex(of: settings.nightSeconds) ?? 1) + 1) % s.count]; Haptics.tick() }
+    func cycleFlash() {
+        guard engine.hasFlash else { say(tr("Ống kính đang chọn không có đèn flash")); return }
+        settings.flash = (settings.flash + 1) % 3
+        say([tr("Flash: tắt"), tr("Flash: bật (đèn chớp khi chụp)"), tr("Flash: luôn bật (đèn sáng liên tục)")][settings.flash]); Haptics.tick()
+    }
+    /// 与参考项目相同：0 自动、1 开、2 关，按 自动 → 关 → 开 循环。
+    func cycleHDR() { settings.hdr = settings.hdr == 0 ? 2 : settings.hdr == 2 ? 1 : 0; say([tr("LUNA. HDR: Tự động"), tr("LUNA. HDR: Bật"), tr("LUNA. HDR: Tắt")][settings.hdr]); Haptics.tick() }
+    func cycleStar() { setStar((settings.star + 1) % 4) }
+    func setStar(_ i: Int) { settings.star = i; Haptics.tick() }
+    private func dropDouble() { if let d = doubleBase { Scratch.remove([d.path]) }; doubleBase = nil; doubleOverlay = nil }
+
+    private func scanned(_ h: HDRReading) {
+        hdrReading = h
+        guard settings.hdr == 0 else { return }
+        if h.needed { hits += 1; misses = 0; if hits >= 2 || h.probability >= 0.9 { hdrActive = true } } else { misses += 1; hits = 0; if misses >= 3 { hdrActive = false } }
     }
 
-    /// 快门和 ISO 任一设为手动，另一个就以当前测光值为起点一起锁定，这是系统接口的限制。
-    private func pushExposure() {
-        guard manualSeconds != nil || manualISO != nil else { engine.setAutoExposure(); engine.setBias(ev); return }
-        engine.setManualExposure(seconds: manualSeconds ?? readout.seconds, iso: manualISO ?? readout.iso)
-    }
+    // MARK: 色彩
 
+    func selectFilter(_ i: Int) {
+        guard Filters.names.indices.contains(i) else { return }
+        var s = settings; s.look = LookState(); s.look.filter = i
+        if s.presetID != nil { s.cam = CamParams() }
+        s.presetID = nil; if Filters.names[i] == "Vivo FILM" { s.seenVivoFilm = true }
+        settings = s; lutMode = false; Haptics.tick(); Sounds.filterTick(settings)
+    }
+    func selectPreset(_ p: Preset) {
+        var s = settings; s.look = LookState(); s.look.base = [p.look]; s.look.tone = p.look.tone; s.look.color = p.look.color
+        s.cam = p.cam; s.presetID = p.id; library.prepare(p.look.lutID); settings = s; lutMode = false; Haptics.tick(); Sounds.filterTick(settings)
+    }
+    func selectLUT(_ id: String?) {
+        guard library.prepare(id) else { say("这个 LUT 文件已损坏，请删除后重新导入"); return }
+        var s = settings; s.look = LookState(); s.look.lutID = id; if s.presetID != nil { s.cam = CamParams() }; s.presetID = nil; settings = s; Haptics.tick(); Sounds.filterTick(settings)
+    }
+    func importLUTs(_ u: [URL]) {
+        guard !importing else { say(tr("Đang xử lý LUT, vui lòng chờ…")); return }
+        importing = true
+        Task { let r = await library.importLUTs(u); importing = false; lutMode = true; if let e = r.added.last { selectLUT(e.id) }
+            say((r.added.isEmpty ? [] : ["已导入 \(r.added.count) 个 LUT"] + []).joined() + (r.failures.isEmpty ? "" : "\n" + r.failures.joined(separator: "\n"))) }
+    }
+    func deleteLUT(_ e: LUTEntry) { if settings.look.lutID == e.id { selectLUT(nil) }; library.removeLUT(e.id); say(tr("Đã xoá LUT \"{0}\"", e.name)) }
+    func savePreset(_ n: String) {
+        let p = Preset(name: n, look: settings.look, cam: settings.cam)
+        library.presets.append(p); selectPreset(p); say(tr("Đã lưu bộ lọc \"{0}\". Giữ vào tên bộ lọc để đổi tên hoặc xoá.", n))
+    }
+    func overwrite(_ p: Preset) {
+        guard settings.presetID == p.id, let i = library.presets.firstIndex(where: { $0.id == p.id }) else { say(tr("Hãy chọn bộ lọc này trước, chỉnh sửa rồi mới ghi đè.")); return }
+        library.presets[i].look = settings.look; library.presets[i].cam = settings.cam; selectPreset(library.presets[i]); say(tr("Đã cập nhật bộ lọc \"{0}\"", p.name))
+    }
+    func deletePreset(_ p: Preset) { library.presets.removeAll { $0.id == p.id }; if settings.presetID == p.id { selectFilter(0) } }
+    func resetEdit() { settings.cam = CamParams(); settings.look.adjust = AdjustState() }
+
+    // MARK: 镜头、对焦
+
+    func choose(_ s: ZoomStop, zoom z: Double = 1, fromGuide: Bool = false) {
+        guard !isCapturing else { return }
+        if !fromGuide { stopGuide() }
+        if s == stop { setZoom(z); return }
+        stop = s; zoom = z; lensFx += 1; Haptics.tick(); syncFinder()
+        if settings.transition == 1, settings.sound {
+            Sounds.play(.lensClose, settings)
+            Task { try? await Task.sleep(for: .milliseconds(450)); Sounds.play(.lensOpen, settings, volume: 0.8) }
+        }
+        if mode == .hqRaw, s.factor != 1 { settings.mode = .hq }
+        Task { do { try await engine.start(stop: s, live: mode == .liveArt); restoreControls() } catch { say(error.localizedDescription) } }
+    }
+    func setZoom(_ z: Double) { guard !isCapturing else { return }; zoom = clamp(z, 1, 8 / max(1, Double(stop?.factor ?? 1))); syncFinder() }
     /// p：取景框内的归一化坐标。
     func tapFocus(_ p: CGPoint) {
-        guard !isCapturing else { return }
-        if focus != nil { focus = nil }
-        // 画幅只裁掉了 4:3 的上下，换算回整幅坐标
-        let visible = min(1, (4.0 / 3.0) / format.ratio)
-        engine.focus(at: CGPoint(x: p.x, y: (1 - visible) / 2 + p.y * visible), meter: manualSeconds == nil && manualISO == nil)
-        focusMark = p
-        Haptics.tick(settings.haptics)
-        markTask?.cancel()
-        markTask = Task { try? await Task.sleep(for: .seconds(1.4)); if !Task.isCancelled { focusMark = nil } }
+        guard !isCapturing, boot == .off else { return }
+        if settings.cam.focus != nil { settings.cam.focus = nil }
+        let visible = min(1, (4.0 / 3.0) / format.ratio), z = zoom
+        let x = 0.5 + (p.x - 0.5) / z, y = 0.5 + (p.y - 0.5) * visible / z
+        engine.focus(at: CGPoint(x: x, y: y), meter: !manual)
+        focusMark = p; Haptics.tick(); markTask?.cancel()
+        markTask = Task { try? await Task.sleep(for: .seconds(1.6)); if !Task.isCancelled { focusMark = nil } }
     }
-
-    func cancelDouble() {
-        firstShot = nil; hasFirstExposure = false
-        finder.update { $0.ghost = nil }
+    /// X2D 拨盘：曝光补偿或手动对焦。
+    func dial(_ steps: Int) {
+        if settings.dialFocus {
+            // 向右拨对近处，向左拨到头回到自动对焦（与参考项目相同）
+            let f = (settings.cam.focus ?? readout.lensPosition) - Float(steps) / 24
+            settings.cam.focus = f > 1.001 ? nil : clamp(f, 0, 1)
+        }
+        else { settings.cam.ev = clamp(((settings.cam.ev * 3).rounded() + Float(steps)) / 3, -3, 3) }
+        Haptics.tick()
     }
+    func resetDial() { if settings.dialFocus { settings.cam.focus = nil } else { settings.cam.ev = 0 }; Haptics.tick() }
 
     // MARK: 快门
 
     func shutter() {
-        if boot == .standby {
-            if UIAccessibility.isVoiceOverRunning { powerOn() } else { say("长按快门开机") }
-            return
-        }
-        if boot != .off || intro != nil { return }
-        if countdown != nil { timerTask?.cancel(); timerTask = nil; countdown = nil; return }
-        if timed != nil || pano != nil { stopEarly = true; return }
-        guard access == .granted, !isCapturing || mode == .fast else { return }
-        if timerSeconds >= 0.5 { startCountdown() } else { Task { await fire() } }
+        guard intro == nil else { return }
+        if boot == .standby { if UIAccessibility.isVoiceOverRunning { powerOn() }; return }
+        guard boot == .off else { return }
+        if countdown != nil { cancelTimer(); return }
+        if stack != nil || pano.phase == .sweeping { stopEarly = true; stack?.stopping = true; return }
+        guard access == .granted, !isCapturing else { return }
+        if settings.timer, timerSeconds >= 0.25 { startTimer() } else { Task { await fire() } }
     }
-
-    private func startCountdown() {
+    func cancelTimer() { timerTask?.cancel(); timerTask = nil; countdown = nil; Sounds.stop(.timerRun) }
+    private func startTimer() {
         let end = Date().addingTimeInterval(timerSeconds)
+        if settings.sound { Sounds.play(.timerRun, settings, volume: 0.25, rate: 0.82, loop: true) }
         timerTask = Task {
-            var lastWhole = Int(timerSeconds.rounded(.up)) + 1
             while true {
-                let left = end.timeIntervalSinceNow
-                if left <= 0 { break }
+                let left = end.timeIntervalSinceNow; if left <= 0 { break }
                 countdown = left
-                let w = Int(left.rounded(.up))
-                if w != lastWhole { lastWhole = w; Haptics.tick(settings.haptics) }
-                try? await Task.sleep(for: .milliseconds(50))
-                if Task.isCancelled { return }
+                try? await Task.sleep(for: .milliseconds(40)); if Task.isCancelled { return }
             }
-            countdown = nil; timerTask = nil
+            countdown = nil; timerTask = nil; timerSeconds = 0; Sounds.stop(.timerRun)
             await fire()
         }
     }
 
-    private func snapshot() -> Recipe {
-        Recipe(look: look, lut: library.lut(look.lutID), scene: scene, format: format, frame: settings.frame, aperture: settings.aperture,
-               focal35: focal35, device: settings.deviceName.isEmpty ? DeviceInfo.name : settings.deviceName, keepOriginal: settings.keepOriginal, jpeg: settings.jpeg)
+    private func job(_ q: DevelopRequest, _ s: CapturedShot?) -> DevelopJob {
+        var j = DevelopJob(request: q, settings: settings); j.request.look = settings.look; j.request.star = settings.star; j.request.evStops = Double(settings.cam.ev)
+        j.request.hdrAlgorithm = settings.hdrAlgorithm
+        if let s { j.metadata = s.metadata; j.dng = settings.saveRAW || settings.mode == .hqRaw ? s.raw : nil; j.original = s.processed.first; j.liveMovie = s.liveMovie }
+        return j
+    }
+    private func facts(_ m: [String: Any], rotation: Int, zoom z: Double? = nil) -> ShotFacts {
+        let e = m[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+        let iso = (e[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.intValue ?? Int(readout.iso)
+        return ShotFacts(seconds: (e[kCGImagePropertyExifExposureTime as String] as? NSNumber)?.doubleValue ?? readout.seconds, iso: max(1, iso), aperture: (e[kCGImagePropertyExifFNumber as String] as? NSNumber)?.doubleValue ?? Double(readout.aperture), focal35: Double(stop?.focal35 ?? 24), zoom: z ?? zoom, rotation: rotation)
     }
 
     private func fire() async {
+        isCapturing = true; stopEarly = false; panel = nil; stopGuide()
+        Haptics.shutter()
         let m = mode
-        isCapturing = true; stopEarly = false
-        defer { isCapturing = false; timed = nil; pano = nil }
-        Haptics.shutter(settings.haptics)
-        let r = snapshot(), pipeline = self.pipeline
+        if m != .pano { finder.update { $0.frozen = !m.isNight }; fx += 1 }; started = Date()
+        // 参考项目：HQ / UP / HQ RAW 用机械快门声，“快门帘”效果用帘幕声（X2D 有自己的一种），全景每拍一帧单独响一次
+        if m.isHQ { Sounds.mechHQ(settings) } else if m != .pano { if settings.captureFx == 1 { Sounds.curtain(settings) } else { Sounds.shutter(settings) } }
         do {
             switch m {
-            case .standard, .fast, .live:
-                blink()
-                let s = try await engine.capture(.single(speed: m == .fast, flash: settings.flash == .on, raw: settings.saveRAW && m.allowsRAW, live: m == .live))
-                if settings.saveRAW, m.allowsRAW, s.raw == nil { say(digital > 1 || (stop?.factor ?? 1) > 1 ? "变焦时无法保存 RAW，已只存照片" : "这颗镜头不支持 RAW，已只存照片") }
-                develop { try await pipeline.develop(s, r) }
-            case .hdr:
-                blink()
-                let evs = HDRMerge.plan(clipped: scene?.clipped ?? 0.05, maxFrames: engine.maxBracket)
-                let s = try await engine.capture(.bracket(evs))
-                develop { try await pipeline.developHDR(s, ev: evs, r) }
-            case .clean:
-                try await captureClean(r)
-            case .rawClean:
-                blink()
-                let per = max(1, min(3, engine.maxBracket)), rounds = max(1, Int((6.0 / Double(per)).rounded(.up)))
-                var shots: [CapturedShot] = []
-                for _ in 0..<rounds { shots.append(try await engine.capture(.rawBracket(per))) }
-                let all = shots
-                develop { try await pipeline.developRaw(all, r) }
-            case .ultra:
-                blink()
-                // 传感器有 4800 万原生像素时直接用，细节好过从 1200 万重建；否则连拍 6 张做超分
-                var shots: [CapturedShot] = []
-                if engine.supportsNative48 { shots.append(try await engine.capture(.native)) }
-                else { while shots.reduce(0, { $0 + $1.processed.count }) < 6 { shots.append(try await engine.capture(.bracket([Float](repeating: 0, count: max(1, min(3, engine.maxBracket)))))) } }
-                let all = shots
-                develop { try await pipeline.developUltra(all, r) }
-            case .night, .trail:
-                try await captureTimed(m, r)
-            case .double:
-                blink()
-                let s = try await engine.capture(.single(speed: false, flash: settings.flash == .on, raw: false, live: false))
-                if let a = firstShot { cancelDouble(); develop { try await pipeline.developDouble(a, s, r) } }
-                else {
-                    firstShot = s; hasFirstExposure = true
-                    let g = await Task.detached { pipeline.ghost(s, r) }.value
-                    if firstShot != nil { finder.update { $0.ghost = g } }
-                    say("第一张已记录，再拍一张")
-                }
-            case .pano:
-                try await capturePano(r)
-            }
-        } catch { say(error.localizedDescription, error: true) }
+            case .night, .longExp: try await captureStack(long: m == .longExp)
+            case .pano: try await capturePano()
+            default: try await captureFrames(m) }
+        } catch { say(error.localizedDescription); if m == .pano { pano = Pano(wanted: pano.wanted) } }
+        stack = nil; finder.update { $0.frozen = false }; isCapturing = false
     }
 
-    private func blink() {
-        flash = true
-        Task { try? await Task.sleep(for: .milliseconds(90)); flash = false }
-    }
+    private func captureFrames(_ m: CaptureMode) async throws {
+        let s = settings, r = readout, iso = Int(r.iso), up = m == .up, raw = m == .hqRaw, flash = s.flash == 1
+        let algo = flash || s.cam.isManualExposure ? (m == .normal ? 1 : s.normalAlgorithm) : s.normalAlgorithm
+        // HDR 条件与参考项目相同：非快拍、非 RAW、无闪光、非手动曝光
+        let hdr = hdrActive && m != .fast && !raw && !flash && !s.cam.isManualExposure && m != .liveArt ? hdrReading : nil
+        var base = 1, kind = DevelopRequest.Kind.device, rawFrames = raw
+        switch m {
+        case .fast: kind = .fast
+        case .hq, .hqRaw, .up: base = CapturePlan.multiFrames(x2d: isX2D, up: up, raw: raw); kind = up ? (s.upDeviceISP ? .upDevice : .up) : .hq
+        case .liveArt: break
+        default:
+            if algo == 3 { base = CapturePlan.normalFrames(x2d: isX2D, iso: iso); kind = .burst }
+            else if algo == 2, rawAvailable { base = CapturePlan.normalFrames(x2d: isX2D, iso: iso); kind = .burst; rawFrames = true }
+            if hdr != nil { base = CapturePlan.hdrBaseFrames(iso: iso); kind = .hdr; rawFrames = false } }
+        var evs = [Float](repeating: 0, count: base), extra: [Float] = []
+        if let h = hdr { extra = [h.midEV, h.shortEV].filter { $0 < -0.05 }; evs += extra }
+        let shasta = rawFrames && hdrActive && !s.cam.isManualExposure; if shasta { evs.append(-1.8) }
 
-    private func captureClean(_ r: Recipe) async throws {
-        blink()
-        let per = max(1, engine.maxBracket), rounds = max(1, Int((6.0 / Double(per)).rounded(.up)))
         var shots: [CapturedShot] = []
-        for _ in 0..<rounds { shots.append(try await engine.capture(.bracket([Float](repeating: 0, count: per)))) }
-        let all = shots, pipeline = self.pipeline
-        develop {
-            let stack = StackSession(.clean)
-            for d in all.flatMap(\.processed) { if let p = pipeline.pixels(d, r.format) { await stack.add(p) } }
-            guard let s = await stack.take() else { throw PipelineError.decode }
-            return try await pipeline.developStack(s, mode: .clean, metadata: all[0].metadata, r)
-        }
-    }
-
-    private func captureTimed(_ m: CaptureMode, _ r: Recipe) async throws {
-        let total = settings.timedSeconds, ro = readout, steady = motion.isSteady
-        let manual = manualSeconds != nil || manualISO != nil
-        let plan: ExposurePlan? = manual ? nil : m == .night
-            ? .night(total: total, meteredSeconds: ro.seconds, meteredISO: ro.iso, steady: steady, limits: limits)
-            : .trail(total: total, meteredSeconds: ro.seconds, meteredISO: ro.iso, limits: limits)
-        if m == .trail, !steady { say("光轨需要把手机架稳，否则背景会糊") }
-        timed = 0
-        // 手持时等按键引起的抖动过去，第一帧是对齐基准，必须清晰
-        if !steady { try? await Task.sleep(for: .milliseconds(250)) }
-        if let p = plan { await engine.lockExposure(seconds: p.seconds, iso: p.iso) }
-        defer {
-            if !manual { engine.setAutoExposure(); engine.setBias(ev) }
-            if focus == nil { engine.unlockFocus() }
-        }
-
-        let stack = StackSession(m), pipeline = self.pipeline, t0 = Date()
-        var jobs: [Task<Void, Never>] = [], meta: [String: Any] = [:], count = 0, failures = 0
-        while true {
-            let e = Date().timeIntervalSince(t0)
-            timed = min(1, e / total)
-            if (e >= total || stopEarly) && count >= 2 { break }
-            if e > total + 10 { break }
-            do {
-                let s = try await engine.capture(.stackFrame)
-                if count == 0 { meta = s.metadata }
-                count += 1
-                let d = s.processed[0]
-                jobs.append(Task.detached(priority: .userInitiated) { if let p = pipeline.pixels(d, r.format) { await stack.add(p) } })
-                if jobs.count > 2 { await jobs.removeFirst().value }      // 处理跟不上时放慢拍摄，避免内存堆积
-            } catch { failures += 1; if failures > 3 || count == 0 { throw error } }
-        }
-        let rest = jobs, md = meta
-        develop {
-            for j in rest { await j.value }
-            guard let s = await stack.take() else { throw PipelineError.decode }
-            return try await pipeline.developStack(s, mode: m, metadata: md, r)
-        }
-    }
-
-    private func capturePano(_ r: Recipe) async throws {
-        let width: CGFloat = 2400
-        let half = engine.horizontalFOV() * .pi / 360
-        let halfZ = atan(tan(half) / Double((stop?.factor ?? 1) * digital))
-        let focal = Float(Double(width) / 2 / tan(halfZ)), step = halfZ * 2 * 0.30
-        // 拼出 65:24 所需的转角，另加一成余量
-        let need = max(step, (Double(width) * 0.75 * 0.9 * 65 / 24 / Double(focal) - halfZ * 2) * 1.1)
-        let ro = readout
-        await engine.lockExposure(seconds: min(ro.seconds, 1.0 / 60), iso: Float(Double(ro.iso) * max(1, ro.seconds * 60)))
-        defer {
-            if manualSeconds == nil && manualISO == nil { engine.setAutoExposure(); engine.setBias(ev) } else { pushExposure() }
-            if focus == nil { engine.unlockFocus() }
-        }
-        motion.resetYaw()
-        pano = Pano()
-        let pipeline = self.pipeline
-        var jobs: [Task<PixelImage?, Never>] = [], yaws: [Double] = [], meta: [String: Any] = [:], moved = Date()
-        while !stopEarly {
-            let y = motion.yaw
-            pano = Pano(progress: min(1, abs(y) / need), direction: y == 0 ? 0 : (y > 0 ? 1 : -1), tooFast: abs(motion.yawSpeed) > 0.7)
-            if yaws.isEmpty || abs(y - yaws.last!) >= step {
-                let before = motion.yaw
-                let s = try await engine.capture(.stackFrame, levelCapture: false)
-                yaws.append((before + motion.yaw) / 2)
-                if meta.isEmpty { meta = s.metadata }
-                let d = s.processed[0]
-                jobs.append(Task.detached(priority: .userInitiated) { pipeline.pixels(d, .classic4x3, longSide: width) })
-                moved = Date()
-                Haptics.tick(settings.haptics)
-                if abs(yaws.last!) >= need || jobs.count >= 12 { break }
+        if evs.count == 1 {
+            let t: CameraEngine.Shot = .single(speed: m == .fast, flash: flash ? .on : .off, raw: s.saveRAW, live: m == .liveArt)
+            shots = [try await engine.capture(t)]
+        } else {
+            // 多帧拍摄期间锁定曝光，避免相邻帧亮度跳变
+            if !s.cam.isManualExposure { await engine.lockExposure(seconds: r.seconds, iso: r.iso) }
+            defer { if !s.cam.isManualExposure { engine.setAutoExposure(); engine.setBias(s.cam.ev) }; if s.cam.focus == nil { engine.unlockFocus() } }
+            if up, s.upDeviceISP { for _ in evs { shots.append(try await engine.capture(.processed)) } }
+            else {
+                var left = evs[...]
+                while !left.isEmpty {
+                    let c = Array(left.prefix(max(1, engine.maxBracket))); left = left.dropFirst(c.count)
+                    do { shots.append(try await engine.capture(rawFrames ? .rawBracket(c) : .bracket(c))) } catch { if shots.isEmpty { throw error }; break }
+                }
             }
-            if Date().timeIntervalSince(moved) > 8 { break }
-            try await Task.sleep(for: .milliseconds(15))
         }
-        let all = jobs, ys = yaws.map(Float.init), md = meta
-        develop {
-            var f: [PixelImage] = [], y: [Float] = []
-            for (i, j) in all.enumerated() { if let p = await j.value { f.append(p); y.append(ys[i]) } }
-            return try await pipeline.developPanorama(f, focal: focal, yaw: y, metadata: md, r)
-        }
+        finder.update { $0.frozen = false }
+        var all = CapturedShot(); all.processed = shots.flatMap(\.processed); all.bayer = shots.flatMap(\.bayer); all.metadata = shots[0].metadata; all.raw = shots[0].raw; all.liveMovie = shots[0].liveMovie
+        let role = m == .double ? (doubleBase == nil ? 1 : 2) : 0, second = role == 2 ? doubleBase : nil
+        if role == 2 { doubleBase = nil; doubleOverlay = nil }
+        let shot = all, f0 = facts(shot.metadata, rotation: 0), n = base, tone = hdr?.tone ?? 0.82
+        let model = job(DevelopRequest(kind: kind, frames: [], facts: f0), shot)
+        develop({ [lab] progress in
+            var j = model; j.isDoubleBase = role == 1; j.request.doubleBase = second.map { ($0.path, $0.rotation) }
+            var frames: [String] = [], rot = 0
+            for d in shot.processed { let x = try FrameCodec.store(d); if frames.isEmpty { rot = x.rotation }; frames.append(x.path) }
+            j.request.facts.rotation = rot
+            if !extra.isEmpty {
+                // 包围曝光可能少一两张：有暗帧才按 HDR 处理
+                let b = Array(frames.prefix(n)), dark = Array(frames.dropFirst(n))
+                j.request.frames = b; j.request.hdrFrames = dark; j.request.hdrEVs = [0] + extra.prefix(dark.count); j.request.hdrTone = tone
+                if kind == .hq, !dark.isEmpty { j.request.kind = .hqHdr }
+            } else if shasta, frames.count > n { j.request.frames = Array(frames.prefix(n)); Scratch.remove(Array(frames.dropFirst(n))) } else { j.request.frames = frames }
+            if rawFrames, let f = shot.bayer.first?.facts { j.request.raw = shot.bayer.map(\.path); j.request.rawFacts = f; j.request.shastaEV = shasta && shot.bayer.count > n ? -1.8 : 0 }
+            return try await lab.run(j, progress: progress)
+        }, then: { [weak self] d in
+            guard let self else { return false }
+            if role == 1 {
+                guard mode == .double, let p = d.basePath else { d.basePath.map { Scratch.remove([$0]) }; return false }
+                doubleBase = (p, d.rotation); doubleOverlay = d.image; return false
+            }
+            return true
+        })
     }
 
-    /// 成片任务排队逐个处理，防止连拍时同时展开多张大图。退到后台也会尽量做完。
-    private func develop(_ work: @escaping @Sendable () async throws -> Developed) {
-        developing += 1
-        let previous = tail
-        let bg = UIApplication.shared.beginBackgroundTask()
-        tail = Task {
-            await previous?.value
+    /// 弱光合成与长曝光：连续拍摄，边拍边叠加。
+    private func captureStack(long: Bool) async throws {
+        let s = settings, r = readout, total = long ? Double(CapturePlan.longExposureMaxSeconds) : Double(s.nightSeconds), steady = motion.isSteady
+        if !long, s.nightDevice {
+            // 交给系统处理：iOS 不开放夜间模式接口，使用最高质量的单张
+            let x = try await engine.capture(.single(speed: false, flash: .off, raw: false, live: false)), j0 = job(DevelopRequest(kind: .device, frames: [], facts: facts(x.metadata, rotation: 0)), x)
+            develop({ [lab] p in var j = j0; let f = try FrameCodec.store(x.processed[0]); j.request.frames = [f.path]; j.request.facts.rotation = f.rotation; return try await lab.run(j, progress: p) }); return
+        }
+        if !s.cam.isManualExposure {
+            let boost = long ? 1 : finder.snapshot(maxSide: 96).map(CapturePlan.nightBoost) ?? 4
+            let e = long ? CapturePlan.longExposure(meteredSeconds: r.seconds, iso: Double(r.iso), limits: limits) : CapturePlan.night(meteredSeconds: r.seconds, iso: Double(r.iso), boost: boost, steady: steady, limits: limits)
+            await engine.lockExposure(seconds: e.seconds, iso: e.iso)
+        }
+        defer { if !s.cam.isManualExposure { engine.setAutoExposure(); engine.setBias(s.cam.ev) }; if s.cam.focus == nil { engine.unlockFocus() } }
+        if !long, !steady { try await Task.sleep(for: .milliseconds(300)) }
+        stack = Stack(long: long, total: total)
+        // 参考项目 nightFx.onSecond：曝光期间每秒一声轻“嗒”，结束时再响一次快门（音量 0.8、音调 0.9）
+        let ticker = Task { [settings] in while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { break }; if settings.sound { Sounds.play(.tick, settings, volume: 0.45) } } }
+        defer { ticker.cancel(); Sounds.shutter(settings, volume: 0.8, rate: 0.9) }
+        let t0 = Date(); var stacker: FrameStack?, first: CapturedShot?, n = 0, bad = 0, rot = 0
+        while n == 0 || (n < 240 && !stopEarly && Date().timeIntervalSince(t0) < total) {
             do {
-                let d = try await Task.detached(priority: .userInitiated, operation: work).value
-                last = d
-            } catch { say(error.localizedDescription, error: true) }
-            developing -= 1
+                let x = try await engine.capture(.stackFrame), d = x.processed[0]
+                let f = try await Task.detached(priority: .userInitiated) { try FrameCodec.store(d) }.value
+                if stacker == nil { rot = f.rotation; first = x; stacker = FrameStack(longExposure: long, zoom: zoom, rotation: rot) }
+                stacker?.add(f.path); n += 1; stack?.frames = n
+                while (stacker?.pending ?? 0) > 3 { try await Task.sleep(for: .milliseconds(20)) }     // 处理跟不上时放慢拍摄，避免文件堆积
+            } catch { bad += 1; if bad > 3 || n == 0 { stacker?.cancel(); throw error } }
+        }
+        guard let stacker, let first else { return }
+        var q = DevelopRequest(kind: .stack, frames: [], facts: facts(first.metadata, rotation: rot)); q.stack = stacker
+        var j = job(q, first); j.dng = nil
+        let done = j; develop({ [lab] in try await lab.run(done, progress: $0) })
+    }
+
+    // MARK: 全景
+
+    private func capturePano() async throws {
+        let r = readout
+        let half = atan(tan(engine.horizontalFOV() * .pi / 360) / (Double(stop?.factor ?? 1) * zoom)), fov = clamp(half * 360 / .pi, 28, 84), target = CapturePlan.panoSweep(horizontalFOV: fov)
+        if !manual { await engine.lockExposure(seconds: r.seconds, iso: r.iso) }
+        sweep = (0, 0, 0, nil)
+        motion.onSweep { [weak self] y, p, o in Task { @MainActor in
+            guard let self, self.pano.phase == .sweeping else { return }
+            self.sweep.yaw += y; self.sweep.pitch += p; self.sweep.roll += o
+            if abs(self.sweep.pitch) > 10.5 || abs(self.sweep.roll) > 12.5 { self.sweep.abort = tr("Đã dừng Panorama: máy bị lệch lên/xuống quá mức") }
+            let d = Double(self.pano.direction); if d != 0, self.sweep.yaw * d < -6 { self.sweep.abort = tr("Đã dừng Panorama: đổi hướng đột ngột") }
+            self.pano.progress = d == 0 ? 0 : clamp(self.sweep.yaw * d / target, 0, 1); self.pano.pitch = self.sweep.pitch } }
+        defer { motion.onSweep(nil); if !manual { engine.setAutoExposure(); engine.setBias(settings.cam.ev) }; if settings.cam.focus == nil { engine.unlockFocus() } }
+        pano.phase = .sweeping; pano.direction = pano.wanted; pano.progress = 0; pano.frames = 0
+        var frames: [(path: String, yaw: Double, pitch: Double, roll: Double)] = [], first: CapturedShot?, rot = 0, idle = Date()
+        while frames.count < CapturePlan.panoFrames, !stopEarly, sweep.abort == nil {
+            if pano.progress >= Double(frames.count) / Double(CapturePlan.panoFrames - 1) {
+                Sounds.shutter(settings, volume: 0.65, rate: 1.05)
+                let a = sweep, x = try await engine.capture(.stackFrame, levelCapture: false), b = sweep, d = x.processed[0]
+                let f = try await Task.detached(priority: .userInitiated) { try FrameCodec.store(d) }.value
+                if first == nil { first = x; rot = f.rotation }
+                frames.append((f.path, (a.yaw + b.yaw) / 2, (a.pitch + b.pitch) / 2, (a.roll + b.roll) / 2)); pano.frames = frames.count; idle = Date(); Haptics.tick()
+            }
+            if Date().timeIntervalSince(idle) > 12 { break }
+            try await Task.sleep(for: .milliseconds(12))
+        }
+        if let a = sweep.abort { Scratch.remove(frames.map(\.path)); pano = Pano(wanted: pano.wanted); say(a); return }
+        guard frames.count >= 2, let first else { Scratch.remove(frames.map(\.path)); pano = Pano(wanted: pano.wanted); return }
+        pano.phase = .stitching(0)
+        var j = job(DevelopRequest(kind: .single, frames: [], facts: facts(first.metadata, rotation: rot)), first); j.pano = (frames, fov); j.dng = nil; j.original = nil
+        let done = j
+        develop({ [lab] p in try await lab.run(done, progress: p) }, then: { [weak self] _ in self?.say(tr("Đã lưu Panorama XPAN siêu điểm ảnh")); return true }, finally: { [weak self] in if let self { self.pano = Pano(wanted: self.pano.wanted) } })
+    }
+
+    /// 成片任务排队逐个处理，防止同时展开多张大图。退到后台也会尽量做完。
+    private func develop(_ work: @escaping @Sendable (@escaping @Sendable (Int) -> Void) async throws -> Developed, then: ((Developed) -> Bool)? = nil, finally: (() -> Void)? = nil) {
+        developing += 1
+        let previous = tail, bg = UIApplication.shared.beginBackgroundTask()
+        tail = Task {
+            await previous?.value; percent = 1
+            let report: @Sendable (Int) -> Void = { p in Task { @MainActor [weak self] in guard let self else { return }; self.percent = max(1, min(99, p)); if case .stitching = self.pano.phase { self.pano.phase = .stitching(p) } } }
+            do {
+                let d = try await Task.detached(priority: .userInitiated) { try await work(report) }.value
+                if then?(d) ?? true {
+                    if let o = last?.basePath { Scratch.remove([o]) }
+                    last = d; publish(d); if let n = d.note { say(n) }
+                }
+            } catch { say(tr("Lỗi xử lý ảnh: {0}", error.localizedDescription)) }
+            finally?(); developing -= 1; countRemaining(); if developing == 0 { started = nil }
+            if developing == 0 { doneFlash = true; Task { try? await Task.sleep(for: .seconds(1)); doneFlash = false } }
             UIApplication.shared.endBackgroundTask(bg)
         }
     }
+    private func publish(_ d: Developed) {
+        guard let u = SharedStore.latestPhotoURL else { return }
+        let k = min(1, 900 / max(d.image.size.width, d.image.size.height)), z = CGSize(width: d.image.size.width * k, height: d.image.size.height * k), f = UIGraphicsImageRendererFormat(); f.scale = 1
+        let small = UIGraphicsImageRenderer(size: z, format: f).image { _ in d.image.draw(in: CGRect(origin: .zero, size: z)) }
+        try? small.jpegData(compressionQuality: 0.85)?.write(to: u, options: .atomic)
+        SharedStore.latest = .init(caption: "\(d.caption.focal)mm · \(d.caption.aperture) · ISO \(d.caption.iso)", body: settings.isX2D ? "X2D II" : "XPAN 65:24"); SharedStore.reload()
+    }
+    func saveFramed() { guard let d = last, d.basePath != nil else { return }; let s = settings; Task { do { try await Task.detached { [lab] in try await lab.saveFramed(d, settings: s) }.value; say("相框照片已保存") } catch { say(error.localizedDescription) } } }
 
-    // MARK: 画面分析（后台队列回调）
+    // MARK: LUNA.FR 构图引导
 
-    nonisolated private func analyze(_ px: PixelImage) {
-        let s = SceneStats(image: px)
-        Task { @MainActor in
-            // 平滑后再用，否则“随景”风格会随画面细微变化闪烁
-            scene = scene.map { $0.blended(with: s, 0.25) } ?? s
-            let cur = scene, ap = settings.aperture, wantSubject = settings.assistant && !isCapturing && Date().timeIntervalSince(lastSubject) > 0.8
-            if wantSubject { lastSubject = Date() }
-            if panel == .styles { swatch = px }
-            finder.update { $0.scene = cur }
-            let roll = self.roll, fmt = format, room = Float(6 / max(1, (stop?.factor ?? 1) * digital))
-            guard ap != .off || wantSubject else { return }
-            let (lights, adv) = await Task.detached(priority: .utility) { () -> ([Starburst.Light], CompositionAdvice?) in
-                let l = ap == .off ? [] : Starburst.detect(px)
-                guard wantSubject else { return (l, nil) }
-                return (l, .make(.init(subject: SceneAnalyzer.subject(in: px), horizonDegrees: roll, scene: s, format: fmt, maxZoomFactor: min(room, 2.5))))
+    func startGuide(skipOrientation: Bool = false, recon: Bool = false) {
+        guard !isCapturing, boot == .off, mode != .pano, let stop else { return }
+        guard let b = finder.snapshot(maxSide: 480) else { say(tr("Đang chuẩn bị khung ngắm, vui lòng thử lại")); return }
+        if !recon { guideTask?.cancel(); motion.onSweep(nil); guideState.recon = false; if guide == nil { guideState.offset = 0; guideState.previous = nil } }
+        guide = Guide(phase: .scanning(tr("Giữ thiết bị ổn định...")))
+        if !recon, settings.sound { Sounds.play(.frameAI, settings, volume: 0.92) }
+        quietFocusUntil = Date().addingTimeInterval(2)
+        let off = guideState.offset, r0 = Double(roll), p0 = Double(pitch), f = format, z = zoom, eq = max(12, focal35), tele = stops.last.flatMap { $0.ratio >= 2 ? $0 : nil }
+        let portrait = abs(r0) > 45, up = portrait ? (r0 > 0 ? 90 : 270) : 0, tilt = portrait ? r0 - (r0 > 0 ? 90 : -90) : r0
+        let top = tele == nil ? min(1.48, max(ratio, stop.ratio * 4)) : max(tele!.ratio * 2.2, ratio), maxZ = tele == nil ? clamp(z * top / ratio, z, 4) : min(z * top / ratio, z * 7.5)
+        let first = isX2D && !skipOrientation && off == 0
+        guideTask = Task {
+            let t0 = Date()
+            let (o, l) = await Task.detached(priority: .userInitiated) { () -> (OrientationAdvice?, [FrameAdvice]) in
+                if first { let o = LunaFrame.orientation(b, pitch: p0, uprightCW: up); if o.confidence >= 0.68, o.portrait != portrait { return (o, []) } }
+                return (nil, LunaFrame.analyze(b, format: f, zoom: z, maxZoom: maxZ, focal35: eq, offset: off, roll: tilt, pitch: p0, uprightCW: up, allowRecon: !recon, tele: tele.map { Double($0.focal35) }))
             }.value
-            if ap != .off { finder.update { $0.lights = lights } }
-            if let adv, settings.assistant { advice = adv }
+            try? await Task.sleep(for: .seconds(max(0, (o == nil ? 0.78 : 0.42) - Date().timeIntervalSince(t0))))
+            if Task.isCancelled { return }
+            if let o { guide = Guide(phase: .orient(portrait: o.portrait)); return }
+            guard var a = l.first else { guide = nil; return }
+            if a.recon != 0, !recon, !guideState.recon {
+                guideState.recon = true
+                // 主体太大或信息不足：先退到 1× 或超广角再分析一次
+                let wide = stops.first { $0.ratio < 0.85 }, main = stops.first { $0.ratio == 1 }
+                let t = a.recon == 2 ? (stop.ratio > 1.15 ? main : wide) : (stop.ratio > 1.15 ? main : zoom > 1.05 ? stop : wide)
+                if let t { guide?.phase = .scanning(t.ratio < 0.85 ? tr("Đang mở rộng góc để đọc thêm chi tiết...") : tr("Đang lùi về 1× để đọc thêm chi tiết...")); choose(t, fromGuide: true); try? await Task.sleep(for: .milliseconds(900)); if Task.isCancelled { return } }
+                startGuide(skipOrientation: true, recon: true); return
+            }
+            if a.optimal { guide = Guide(phase: .optimal, advice: a); Sounds.play(.locked, settings, volume: 0.92); return }
+            let lo = stops.first?.ratio ?? 1; guideState.ratio = clamp(ratio * Double(a.zoom), lo, top)
+            if a.zoomOut, guideState.ratio >= ratio * 0.96 { a.caption = tr("Đã ở góc rộng nhất, hãy lùi nhẹ 1 bước") }
+            let h = clamp(2 * atan(18 / eq), 0.18, 1.95), v = clamp(2 * atan(tan(h / 2) / clamp(f.ratio, 0.6, 3)), 0.10, 1.45)
+            guideState.h = h; guideState.v = v; guideState.pan = (Double(a.x) - 0.5) * h; guideState.tilt = (Double(a.y) - 0.5) * v; guideState.hold = 0; guideState.pitch0 = pitch
+            guide = Guide(phase: .guiding, advice: a, dx: clamp(guideState.pan / max(0.06, h * 0.42), -1, 1), dy: clamp(guideState.tilt / max(0.04, v * 0.42), -1, 1), zoomText: LensMath.label(guideState.ratio) + "×")
+            motion.onSweep { [weak self] y, p, _ in Task { @MainActor in self?.track(y * .pi / 180, p * .pi / 180) } }
         }
     }
-}
+    private func track(_ yaw: Double, _ tilt: Double) {
+        guard var g = guide, g.phase == .guiding, let a = g.advice else { return }
+        let h = guideState.h, v = guideState.v
+        guideState.pan = clamp(guideState.pan - yaw, -h * 0.85, h * 0.85); guideState.tilt = clamp(guideState.tilt - tilt, -v * 0.85, v * 0.85)
+        g.dx = g.dx * 0.55 + clamp(guideState.pan / max(0.06, h * 0.42), -1, 1) * 0.45; g.dy = g.dy * 0.55 + clamp(guideState.tilt / max(0.04, v * 0.42), -1, 1) * 0.45
+        let art = a.rollMode == 2 || a.rollMode == 3, rollOK = art ? abs(roll - a.roll) <= 3 : abs(roll) <= 2.2, p = pitch, p0 = guideState.pitch0
+        let elevOK = a.elevation == 1 ? p >= 10 || p - p0 >= 9 : a.elevation == 2 ? p <= -18 || p0 - p >= 9 : a.elevation == 3 ? abs(p) <= 6.5 : true
+        var parts: [String] = []
+        if !rollOK { parts.append(a.rollMode == 2 ? tr("Nghiêng +{0}° góc nghệ thuật", Int(abs(a.roll))) : a.rollMode == 3 ? tr("Nghiêng -{0}° góc nghệ thuật", Int(abs(a.roll))) : tr(roll > 0 ? "Xoay phải {0}° cho thẳng" : "Xoay trái {0}° cho thẳng", max(2, Int(abs(roll))))) }
+        if !elevOK { parts.append([tr("Hạ thấp máy, hướng lên nhẹ"), tr("Nâng cao máy, góc 45°"), tr("Giữ máy ngang tầm mắt")][clamp(a.elevation - 1, 0, 2)]) }
+        g.poseOK = rollOK && elevOK; g.poseText = g.poseOK ? tr(art ? "Góc nghiêng nghệ thuật chuẩn" : "Góc máy chuẩn") : parts.joined(separator: " · ")
+        g.poseIcon = g.poseOK ? "✓" : !rollOK ? (a.rollMode == 2 || (a.rollMode < 2 && roll > 0) ? "↻" : "↺") : a.elevation == 1 ? "↓" : a.elevation == 2 ? "↑" : "↔"
+        guideState.hold = hypot(g.dx, g.dy) < 0.17 ? guideState.hold + 1.0 / 60 : 0
+        if guideState.hold >= 0.21 { g.phase = .locked; guide = g; motion.onSweep(nil); Sounds.play(.locked, settings, volume: 0.92); Haptics.confirm(); reachZoom() } else { guide = g }
+    }
+    /// 对准后自动变焦到建议的倍率，必要时换镜头。
+    private func reachZoom() {
+        let t = guideState.ratio
+        guard let s = stops.last(where: { $0.ratio <= t * 1.02 }) ?? stops.first else { return }
+        choose(s, zoom: max(1, t / s.ratio), fromGuide: true)
+    }
+    func reframe() { guideState.offset += 1; startGuide(skipOrientation: true) }
+    func applyGuideFilter() {
+        guard let n = guide?.advice?.filter else { return }
+        if guide?.filterApplied == true { if let p = guideState.previous { settings.look = p }; guide?.filterApplied = false; return }
+        guideState.previous = settings.look
+        if let i = Filters.index(named: n) { selectFilter(i); guide?.filterApplied = true; say(tr("Đã áp dụng bộ lọc") + ": " + Filters.names[i]) }
+    }
+    // MARK: 实体按键（参考项目 canHandleVolumeHardware、triggerLunaFrameVolumeButton 等）
 
-enum DeviceInfo {
-    /// 系统只提供内部型号代码。设置里可以改成想显示的名字。
-    static let name: String = {
-        var u = utsname(); uname(&u)
-        let id = withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        return known[id] ?? "iPhone"
-    }()
-    private static let known: [String: String] = [
-        "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max", "iPhone14,4": "iPhone 13 mini", "iPhone14,5": "iPhone 13",
-        "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus", "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max",
-        "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus", "iPhone16,1": "iPhone 15 Pro", "iPhone16,2": "iPhone 15 Pro Max",
-        "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max", "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus",
-    ]
-}
+    /// 看照片、开着设置、开机引导或 X2D 开机画面时，按键交还给系统。
+    /// 音量键提示弹窗开着时按键也交给它处理（原版 onKeyDown 先判断 aiBtnIntro.isShowing）。
+    var hardwareKeysActive: Bool { volHint != nil || (sheet == nil && intro == nil && boot == .off) }
+    func volumeDown(long: Bool) {
+        if volHint != nil { return }        // 弹窗期间音量减不起作用（原版 onKeyDown 直接吞掉）
+        guard long else { shutter(); return }
+        switch guide?.phase {
+        case nil: startGuide()
+        case .locked?, .guiding?, .optimal?: startGuide(skipOrientation: false, recon: false)
+        case .scanning?, .orient?: Haptics.tick(); stopGuide()
+        }
+    }
+    func volumeUp(long: Bool) {
+        // 弹窗期间按音量加：记为已读、直接关掉（不开始分析），并切换光圈叶片
+        if volHint != nil {
+            guard volHint?.closing == false else { return }
+            settings.lunaFrVolHintSeen = AppInfo.version; dismissVolHint(invokeCallback: false); Haptics.tick(); cycleStar(); return
+        }
+        if long { guard !isCapturing else { say(tr("Đang chụp, thử lại sau giây lát")); return }; setBody(settings.body == .x2d ? .xpan : .x2d) }
+        else { Haptics.tick(); cycleStar() }
+    }
 
-@MainActor
-enum Haptics {
-    private static let light = UISelectionFeedbackGenerator(), heavy = UIImpactFeedbackGenerator(style: .rigid)
-    static func tick(_ on: Bool) { if on { light.selectionChanged() } }
-    static func shutter(_ on: Bool) { if on { heavy.impactOccurred() } }
+    func stopGuide() { guideTask?.cancel(); guideTask = nil; motion.onSweep(nil); guide = nil }
 }

@@ -3,7 +3,8 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-	<key>CFBundleDisplayName</key><string>横卷</string>
+	<key>CFBundleDisplayName</key><string>Hassle Kam</string>
+	<key>UIAppFonts</key><array><string>xpan_mech.ttf</string><string>Roboto-Regular.ttf</string><string>Roboto-Light.ttf</string><string>Roboto-Thin.ttf</string><string>Roboto-Medium.ttf</string><string>Roboto-Bold.ttf</string><string>Roboto-Black.ttf</string><string>NotoSerif-BoldItalic.ttf</string></array>
 	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -14,9 +15,9 @@
 	<key>CFBundleURLTypes</key>
 	<array><dict>
 		<key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-		<key>CFBundleURLSchemes</key><array><string>hengjuan</string></array>
+		<key>CFBundleURLSchemes</key><array><string>hasslekam</string></array>
 	</dict></array>
-	<key>HJAppGroup</key><string>$(HJ_APP_GROUP)</string>
+	<key>HKAppGroup</key><string>$(HK_APP_GROUP)</string>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>NSCameraUsageDescription</key><string>用于取景和拍照，画面只在本机处理。</string>

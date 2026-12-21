@@ -1,0 +1,4 @@
+xpan_mech.ttf（字体名 XPAN Mech）来自参考项目 XPAN-MODE 的 app/src/main/assets/fonts。
+它是 Google Noto Sans Medium 改名后的版本：Copyright 2015 Google LLC，
+按 SIL Open Font License 1.1 授权（https://openfontlicense.org/），允许随软件一起分发，不得单独出售。
+字体文件内已带有版权声明和许可证说明。
