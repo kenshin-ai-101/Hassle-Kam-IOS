@@ -37,7 +37,12 @@ enum Watermark {
         }.cgImage
     }
 
-    struct Layout { var left: CGFloat = 0, top: CGFloat = 0, width: CGFloat, height: CGFloat }
+    struct Layout {
+        var left: CGFloat = 0
+        var top: CGFloat = 0
+        var width: CGFloat
+        var height: CGFloat
+    }
     static func layout(_ s: Int?, _ pw: Int, _ ph: Int) -> Layout {
         let w = CGFloat(pw), h = CGFloat(ph); func i(_ k: CGFloat) -> CGFloat { (w * k).rounded(.down) }
         switch s {

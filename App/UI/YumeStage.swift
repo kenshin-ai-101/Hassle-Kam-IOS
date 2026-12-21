@@ -198,7 +198,9 @@ struct YumeStage: View {
     var impact: () -> Void
     var done: () -> Void
     @State private var st = StageState()
-    @State private var greetIn = false, greetDot = false, greetSettled = false
+    @State private var greetIn = false
+    @State private var greetDot = false
+    @State private var greetSettled = false
     @State private var hintPulse = false
 
     var body: some View {

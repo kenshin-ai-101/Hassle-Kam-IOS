@@ -21,14 +21,24 @@ struct CamParams: Codable, Equatable { var ev: Float = 0, seconds: Double?, iso:
     static let whites: [(id: Int, name: String, kelvin: Float)] = [(2, tr("Đèn dây tóc"), 2850), (4, tr("Huỳnh quang ấm"), 3500), (3, tr("Huỳnh quang"), 4200), (5, tr("Nắng"), 5500), (6, tr("Trời mây"), 6500), (8, tr("Bóng râm"), 7500)]
     var isManualExposure: Bool { seconds != nil || iso != nil } }
 
-struct Preset: Codable, Identifiable, Equatable { var id = UUID().uuidString, name: String, look: LookState, cam: CamParams }
-struct LUTEntry: Codable, Identifiable, Equatable { var id = UUID().uuidString, name: String }
+struct Preset: Codable, Identifiable, Equatable {
+    var id = UUID().uuidString
+    var name: String
+    var look: LookState
+    var cam: CamParams
+}
+struct LUTEntry: Codable, Identifiable, Equatable {
+    var id = UUID().uuidString
+    var name: String
+}
 
 /// 全部设置，默认值与参考项目 Prefs 相同。
 struct Settings: Codable, Equatable {
     var body: CameraBody = .xpan, wide169 = false, classic = true, light = false, x2dGreen = false
     var mode: CaptureMode = .normal, nightSeconds = 5
-    var look = LookState(), presetID: String?, cam = CamParams()
+    var look = LookState()
+    var presetID: String?
+    var cam = CamParams()
     var star = 0, flash = 0, hdr = 0, grid = false, timer = false
     var captureFx = 0, shutterSound = 0, transition = 0
     var normalAlgorithm = 0, hdrAlgorithm = 0

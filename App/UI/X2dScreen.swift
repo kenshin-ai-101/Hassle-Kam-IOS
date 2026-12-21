@@ -97,7 +97,10 @@ struct X2dHud: View {
 }
 
 struct SideKey: View {
-    var symbol: String, colors: Theme.X2D, tint: Color? = nil, action: () -> Void
+    var symbol: String
+    var colors: Theme.X2D
+    var tint: Color? = nil
+    var action: () -> Void
     var body: some View {
         Button(action: action) {
             ZStack { Capsule().fill(LinearGradient(colors: colors.side, startPoint: .top, endPoint: .bottom)).padding(.horizontal, 2); Capsule().fill(colors.sideFace).padding(5); Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(tint ?? Color(hex: 0xEDEDEF)) }
