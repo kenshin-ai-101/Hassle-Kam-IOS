@@ -5,22 +5,32 @@ import UIKit
 /// 开机引导的音效和震动，照参考项目 IntroSfx.kt 移植，波形见 IntroWaves。
 /// “独占”音效共用一个声道：新的一声开始时，上一声在约 75 ms 内淡出后停止，不会叠在一起或被硬切。
 /// 字母吸入和红点落下两声是 WAV 文件（Sounds 里的 suck、drop），同样走独占声道。
-@MainActor enum IntroSfx {
+///
+/// AVAudioPlayer 的准备和播放会同步等待音频队列，队列启动时又可能回到主线程。
+/// 若在 MainActor 上做这件事，模拟器上会和主线程互相等待，引导页就此冻住。
+/// 因此会话激活和 play 都放到专用串行队列，主线程只负责触发和震动，并且不等待这条队列。
+enum IntroSfx {
     /// 跟随静音键时用“环境”类别，和相机其他音效一致。由 CameraModel 同步设置。
-    static var respectSilent = true
+    @MainActor static var respectSilent = true
 
-    private static var active: AVAudioPlayer?
-    private static var generation = 0
-    private static var oneShots: [ObjectIdentifier: AVAudioPlayer] = [:]
+    private static let audio = DispatchQueue(label: "hasslekam.intro-sfx")
+    private static let state = NSLock()
+    nonisolated(unsafe) private static var active: AVAudioPlayer?
+    nonisolated(unsafe) private static var generation = 0
+    nonisolated(unsafe) private static var oneShots: [ObjectIdentifier: AVAudioPlayer] = [:]
 
     private static func play(_ w: IntroWave) {
-        let gen = w.exclusive ? next() : 0
-        Task.detached(priority: .userInitiated) {
-            let data = IntroWaves.wav(IntroWaves.render(w))
-            await MainActor.run {
-                if w.exclusive, gen != IntroSfx.generation { return }
+        let exclusive = w.exclusive
+        let gen = exclusive ? next() : 0
+        Task { @MainActor in
+            let silent = respectSilent
+            let data = await Task.detached(priority: .userInitiated) {
+                IntroWaves.wav(IntroWaves.render(w))
+            }.value
+            audio.async {
+                if exclusive, gen != currentGeneration() { return }
                 guard let p = try? AVAudioPlayer(data: data) else { return }
-                start(p, volume: 1, exclusive: w.exclusive)
+                start(p, volume: 1, exclusive: exclusive, silent: silent)
             }
         }
     }
@@ -28,30 +38,58 @@ import UIKit
     /// 参考项目 playRawWav：从资源里读 WAV。
     private static func file(_ name: String, gain: Float) {
         let gen = next()
-        guard let u = Bundle.main.url(forResource: name, withExtension: "wav"), let p = try? AVAudioPlayer(contentsOf: u), gen == generation else { return }
-        start(p, volume: min(max(gain, 0), 1), exclusive: true)
+        Task { @MainActor in
+            let silent = respectSilent
+            audio.async {
+                guard gen == currentGeneration(),
+                      let u = Bundle.main.url(forResource: name, withExtension: "wav"),
+                      let p = try? AVAudioPlayer(contentsOf: u) else { return }
+                start(p, volume: min(max(gain, 0), 1), exclusive: true, silent: silent)
+            }
+        }
     }
 
-    private static func next() -> Int { generation += 1; return generation }
+    private static func next() -> Int {
+        state.lock()
+        generation += 1
+        let gen = generation
+        state.unlock()
+        return gen
+    }
 
-    private static func start(_ p: AVAudioPlayer, volume: Float, exclusive: Bool) {
-        try? AVAudioSession.sharedInstance().setCategory(respectSilent ? .ambient : .playback, options: [.mixWithOthers])
+    private static func currentGeneration() -> Int {
+        state.lock()
+        let gen = generation
+        state.unlock()
+        return gen
+    }
+
+    /// 只在 audio 队列上调用。
+    private static func start(_ p: AVAudioPlayer, volume: Float, exclusive: Bool, silent: Bool) {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(silent ? .ambient : .playback, options: [.mixWithOthers])
+        try? session.setActive(true)
         p.volume = volume
-        p.prepareToPlay()
+        // 不调用 prepareToPlay()：它会同步占住音频队列，队列启动时又可能回到主线程。
+        // 长按完成时主线程若再等待这条队列，引导页会冻住。play() 会自行准备。
         let id = ObjectIdentifier(p)
         if exclusive {
-            if let prev = IntroSfx.active, prev !== p {
+            if let prev = active, prev !== p {
                 // 约 75 ms 淡出后释放（原版 8 步 × 9 ms）
                 prev.setVolume(0, fadeDuration: 0.072)
-                Task { try? await Task.sleep(for: .milliseconds(80)); prev.stop() }
+                audio.asyncAfter(deadline: .now() + 0.08) { prev.stop() }
             }
             active = p
             p.play()
-            Task { try? await Task.sleep(for: .seconds(p.duration + 0.09)); if let a = IntroSfx.active, ObjectIdentifier(a) == id { IntroSfx.active = nil } }
+            audio.asyncAfter(deadline: .now() + p.duration + 0.09) {
+                if let a = active, ObjectIdentifier(a) == id { active = nil }
+            }
         } else {
             oneShots[id] = p
             p.play()
-            Task { try? await Task.sleep(for: .seconds(p.duration + 0.08)); IntroSfx.oneShots[id] = nil }
+            audio.asyncAfter(deadline: .now() + p.duration + 0.08) {
+                oneShots[id] = nil
+            }
         }
     }
 
@@ -88,27 +126,28 @@ import UIKit
 
     // MARK: 震动（参考项目 hapticTick / hapticConfirm / hapticImpact）
 
-    private static let tickGen = UIImpactFeedbackGenerator(style: .light), confirmGen = UIImpactFeedbackGenerator(style: .medium), impactGen = UIImpactFeedbackGenerator(style: .heavy)
+    @MainActor private static let tickGen = UIImpactFeedbackGenerator(style: .light)
+    @MainActor private static let confirmGen = UIImpactFeedbackGenerator(style: .medium)
+    @MainActor private static let impactGen = UIImpactFeedbackGenerator(style: .heavy)
     /// 14 ms、强度 125/255。
-    static func hapticTick() { tickGen.impactOccurred(intensity: 125.0 / 255) }
+    @MainActor static func hapticTick() { tickGen.impactOccurred(intensity: 125.0 / 255) }
     /// 22 ms、强度 185/255。
-    static func hapticConfirm() { confirmGen.impactOccurred(intensity: 185.0 / 255) }
+    @MainActor static func hapticConfirm() { confirmGen.impactOccurred(intensity: 185.0 / 255) }
     /// 波形 0-42-24-26 ms，强度 255 后接 145。
-    static func hapticImpact() {
+    @MainActor static func hapticImpact() {
         impactGen.impactOccurred(intensity: 1)
         Task { try? await Task.sleep(for: .milliseconds(66)); IntroSfx.tickGen.impactOccurred(intensity: 145.0 / 255) }
     }
     /// 长按开始（LaunchIntroView.triggerHaptic(false)）：22 ms、175/255。
-    static func hapticHoldStart() { confirmGen.impactOccurred(intensity: 175.0 / 255) }
+    @MainActor static func hapticHoldStart() { confirmGen.impactOccurred(intensity: 175.0 / 255) }
     /// 按满（triggerHaptic(true)）：0-26-38-18 ms，220 后接 160。
-    static func hapticHoldDone() {
+    @MainActor static func hapticHoldDone() {
         confirmGen.impactOccurred(intensity: 220.0 / 255)
         Task { try? await Task.sleep(for: .milliseconds(64)); IntroSfx.tickGen.impactOccurred(intensity: 160.0 / 255) }
     }
     /// 红点落地（triggerWaveImpactHaptic）：0-30-22-48 ms，230 后接 95。
-    static func hapticWave() {
+    @MainActor static func hapticWave() {
         impactGen.impactOccurred(intensity: 230.0 / 255)
         Task { try? await Task.sleep(for: .milliseconds(52)); IntroSfx.tickGen.impactOccurred(intensity: 95.0 / 255) }
     }
 }
-
