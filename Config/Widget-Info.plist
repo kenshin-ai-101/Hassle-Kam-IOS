@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-	<key>CFBundleDisplayName</key><string>横卷</string>
+	<key>CFBundleDisplayName</key><string>Hassle Kam</string>
 	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -11,7 +11,8 @@
 	<key>CFBundlePackageType</key><string>XPC!</string>
 	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>HJAppGroup</key><string>$(HJ_APP_GROUP)</string>
+	<key>HKAppGroup</key><string>$(HK_APP_GROUP)</string>
+	<key>UIAppFonts</key><array><string>Roboto-Regular.ttf</string><string>Roboto-Medium.ttf</string><string>Roboto-Bold.ttf</string><string>Roboto-Black.ttf</string></array>
 	<key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string></dict>
 </dict>
 </plist>

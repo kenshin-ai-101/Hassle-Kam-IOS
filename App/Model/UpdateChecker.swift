@@ -1,5 +1,5 @@
 import Foundation
-import HengjuanCore
+import LunaCore
 
 /// 检查新版本。iOS 不允许 App 自己安装更新，所以只负责发现和跳转。
 actor UpdateChecker {
@@ -9,10 +9,7 @@ actor UpdateChecker {
 
     func check(manual: Bool) async -> Outcome {
         let d = UserDefaults.standard
-        if !manual {
-            if checked { return .skipped }
-            if let t = d.object(forKey: "updateCheckedAt") as? Date, abs(t.timeIntervalSinceNow) < 86_400 { return .skipped }
-        }
+        if !manual, checked { return .skipped }          // 每次启动检查一次
         checked = true
         let l = AppLinks.shared
         let source: (URL, (Data) -> ReleaseInfo?)
@@ -23,7 +20,6 @@ actor UpdateChecker {
         var req = URLRequest(url: source.0, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200, let r = source.1(data) else { return .failed }
-        d.set(Date(), forKey: "updateCheckedAt")
         guard let cur = AppVersion(AppInfo.version), r.version > cur else { return .current }
         if !manual, d.string(forKey: "updateSkipped") == r.version.description { return .skipped }
         return .available(r)

@@ -2,15 +2,27 @@
   "updateRepo": "",
   "appStoreID": "",
   "groups": [
-    { "title": "交流群", "detail": "看新版本、晒照片、提建议", "url": "", "qr": true }
+    {
+      "title": "Nhóm Zalo Hassle Kam.",
+      "detail": "Nhận bản cập nhật mới nhất, chia sẻ ảnh và trao đổi trực tiếp.",
+      "url": "",
+      "qr": true
+    }
   ],
   "follow": [
-    { "title": "关注作者", "detail": "最新样张和更新", "url": "" }
+    {
+      "title": "关注开发者",
+      "detail": "在 TikTok / 抖音关注更新和最新样张",
+      "url": ""
+    }
   ],
   "support": [
-    { "title": "支持开发", "detail": "喜欢的话请作者喝杯茶", "url": "", "qr": true }
+    {
+      "title": "Ủng hộ nhà phát triển",
+      "detail": "",
+      "url": "",
+      "qr": true
+    }
   ],
-  "credits": [
-    { "title": "功能参考：Hassle Kam.", "detail": "Yume. System / Đỗ Đạt 的 Android 相机项目", "url": "https://github.com/minhdat5122010-dev/XPAN-MODE." }
-  ]
+  "_说明": "社群页和检查更新使用的链接。url 留空的条目不显示；qr 为 true 时按链接生成二维码。updateRepo 填 GitHub 的 用户名/仓库名。"
 }

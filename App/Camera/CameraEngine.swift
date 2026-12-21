@@ -1,9 +1,9 @@
 import AVFoundation
-import HengjuanCore
+import LunaCore
 import UIKit
 
 /// 一个焦段按钮：某颗物理镜头，加上可能的数码倍率。
-struct ZoomStop: Identifiable, Equatable {
+struct ZoomStop: Identifiable, Hashable {
     var deviceID: String
     var factor: CGFloat       // 该镜头上的 videoZoomFactor
     var ratio: Double         // 相对主摄
@@ -37,8 +37,8 @@ enum CameraError: LocalizedError {
 /// 始终使用单颗物理镜头：系统的多摄虚拟镜头不支持手动快门、ISO 和 Bayer RAW。
 final class CameraEngine: NSObject, @unchecked Sendable {
     let session = AVCaptureSession()
-    private let queue = DispatchQueue(label: "hengjuan.camera", qos: .userInitiated)
-    private let videoQueue = DispatchQueue(label: "hengjuan.video", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "hasslekam.camera", qos: .userInitiated)
+    private let videoQueue = DispatchQueue(label: "hasslekam.video", qos: .userInteractive)
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
 
@@ -48,16 +48,9 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     private var receivers: [Int64: PhotoReceiver] = [:]
     private var previewAngle: CGFloat = 0
     private var configured = false
-    private var resolution: Resolution = .mp12
 
     /// 在 videoQueue 上回调。
     var onFrame: ((CVPixelBuffer) -> Void)?
-
-    enum Resolution: String, Codable, CaseIterable {
-        case mp12, mp24, mp48
-        var label: String { switch self { case .mp12: return "1200 万"; case .mp24: return "2400 万"; case .mp48: return "4800 万" } }
-        var pixels: Int { switch self { case .mp12: return 12_600_000; case .mp24: return 25_500_000; case .mp48: return 52_000_000 } }
-    }
 
     // MARK: 镜头
 
@@ -89,9 +82,8 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     // MARK: 会话
 
-    func start(stop: ZoomStop, resolution: Resolution, live: Bool) async throws {
+    func start(stop: ZoomStop, live: Bool) async throws {
         try await onQueue { [self] in
-            self.resolution = resolution
             if !configured { try configure(stop, live: live) } else { try switchInput(stop); photoOutput.isLivePhotoCaptureEnabled = live && photoOutput.isLivePhotoCaptureSupported }
             if !session.isRunning { session.startRunning() }
         }
@@ -157,15 +149,16 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     private func applyPhotoDimensions() {
         guard let d = input?.device else { return }
-        photoOutput.maxPhotoDimensions = Self.dimensions(d, upTo: resolution.pixels)
+        photoOutput.maxPhotoDimensions = Self.dimensions(d, upTo: Self.pixels)
     }
 
+    /// 参考项目按镜头的常规成片尺寸（约 1200 万像素）取帧，HQ 和 UP 的大图由合成得到。
+    private static let pixels = 12_600_000
     private static func dimensions(_ d: AVCaptureDevice, upTo limit: Int) -> CMVideoDimensions {
         let all = d.activeFormat.supportedMaxPhotoDimensions.sorted { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }
         return all.last { Int($0.width) * Int($0.height) <= limit } ?? all.first ?? CMVideoDimensions(width: 4032, height: 3024)
     }
 
-    func setResolution(_ r: Resolution) { queue.async { [self] in resolution = r; if configured { applyPhotoDimensions() } } }
     func setLive(_ on: Bool) {
         queue.async { [self] in
             guard configured, photoOutput.isLivePhotoCaptureSupported, photoOutput.isLivePhotoCaptureEnabled != on else { return }
@@ -265,7 +258,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         return Readout(seconds: d.exposureDuration.seconds, iso: d.iso, aperture: d.lensAperture, lensPosition: d.lensPosition,
                        offset: d.exposureTargetOffset, isFocusing: d.isAdjustingFocus)
     }
-    func exposureLimits() -> ExposurePlan.Limits {
+    func exposureLimits() -> ExposureLimits {
         guard let f = input?.device.activeFormat else { return .init(minISO: 50, maxISO: 3200, minSeconds: 1e-4, maxSeconds: 0.3) }
         return .init(minISO: f.minISO, maxISO: f.maxISO, minSeconds: f.minExposureDuration.seconds, maxSeconds: f.maxExposureDuration.seconds)
     }
@@ -273,20 +266,16 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     var maxBracket: Int { photoOutput.maxBracketedCapturePhotoCount }
     var hasFlash: Bool { input?.device.hasFlash ?? false }
     var supportsRAW: Bool { photoOutput.availableRawPhotoPixelFormatTypes.contains { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) } }
-    /// 这颗镜头的传感器能否直接给出 4800 万像素。
-    var supportsNative48: Bool {
-        input?.device.activeFormat.supportedMaxPhotoDimensions.contains { Int($0.width) * Int($0.height) > 40_000_000 } ?? false
-    }
     var supportsLive: Bool { photoOutput.isLivePhotoCaptureSupported }
 
     // MARK: 拍摄
 
     enum Shot {
-        case single(speed: Bool, flash: Bool, raw: Bool, live: Bool)
+        case single(speed: Bool, flash: AVCaptureDevice.FlashMode, raw: Bool, live: Bool)
         case bracket([Float])          // 相对测光的 EV
-        case stackFrame                // 夜景、光轨、横扫的其中一张
-        case rawBracket(Int)           // 连续若干张 Bayer RAW，各带一张成片
-        case native                    // 当前允许的最大像素
+        case rawBracket([Float])       // 连续若干张 Bayer RAW，各带一张成片
+        case processed                 // 系统完整处理的一帧（UP 的“机内处理图像”）
+        case stackFrame                // 弱光、长曝光、全景的其中一帧
     }
 
     /// `levelCapture` 为真时按重力方向保存（竖持得到竖图），否则固定跟随界面方向。
@@ -317,7 +306,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     private func makeSettings(_ shot: Shot, _ d: AVCaptureDevice) -> AVCapturePhotoSettings {
         let format: [String: Any] = [AVVideoCodecKey: photoOutput.availablePhotoCodecTypes.contains(.hevc) ? AVVideoCodecType.hevc : AVVideoCodecType.jpeg]
-        let small = Self.dimensions(d, upTo: Resolution.mp12.pixels)
+        let small = Self.dimensions(d, upTo: Self.pixels)
         let s: AVCapturePhotoSettings
         switch shot {
         case let .single(speed, flash, raw, live):
@@ -335,7 +324,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
                     s.livePhotoMovieFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("live-\(UUID().uuidString).mov")
                 }
             }
-            if flash, photoOutput.supportedFlashModes.contains(.on) { s.flashMode = .on }
+            if photoOutput.supportedFlashModes.contains(flash) { s.flashMode = flash }
         case let .bracket(evs):
             let steps: [AVCaptureBracketedStillImageSettings]
             if d.exposureMode == .custom {
@@ -356,20 +345,23 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             b.photoQualityPrioritization = .speed
             b.maxPhotoDimensions = small
             s = b
-        case let .rawBracket(n):
+        case let .rawBracket(evs):
             // 调用前已确认支持 Bayer RAW 且没有变焦
             let bayer = photoOutput.availableRawPhotoPixelFormatTypes.first { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) } ?? 0
-            let steps: [AVCaptureBracketedStillImageSettings] = (0..<n).map { _ in
-                d.exposureMode == .custom
-                    ? AVCaptureManualExposureBracketedStillImageSettings.manualExposureSettings(exposureDuration: d.exposureDuration, iso: d.iso)
-                    : AVCaptureAutoExposureBracketedStillImageSettings.autoExposureSettings(exposureTargetBias: d.exposureTargetBias)
+            let f = d.activeFormat
+            let steps: [AVCaptureBracketedStillImageSettings] = evs.map { ev in
+                if d.exposureMode == .custom {
+                    let t = clamp(d.exposureDuration.seconds * pow(2, Double(ev)), f.minExposureDuration.seconds, f.maxExposureDuration.seconds)
+                    return AVCaptureManualExposureBracketedStillImageSettings.manualExposureSettings(exposureDuration: CMTime(seconds: t, preferredTimescale: 1_000_000_000), iso: d.iso)
+                }
+                return AVCaptureAutoExposureBracketedStillImageSettings.autoExposureSettings(exposureTargetBias: clamp(d.exposureTargetBias + ev, d.minExposureTargetBias, d.maxExposureTargetBias))
             }
             let b = AVCapturePhotoBracketSettings(rawPixelFormatType: bayer, processedFormat: format, bracketedSettings: steps)
             b.isLensStabilizationEnabled = photoOutput.isLensStabilizationDuringBracketedCaptureSupported
             b.photoQualityPrioritization = .speed
             b.maxPhotoDimensions = small
             s = b
-        case .native:
+        case .processed:
             s = AVCapturePhotoSettings(format: format)
             s.photoQualityPrioritization = .quality
             s.maxPhotoDimensions = photoOutput.maxPhotoDimensions
@@ -377,8 +369,9 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             s = AVCapturePhotoSettings(format: format)
             s.photoQualityPrioritization = .speed
             s.maxPhotoDimensions = small
-            if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported { s.isShutterSoundSuppressionEnabled = true }
         }
+        // App 自己播放快门声。系统允许时关掉自带的那一声（部分地区不允许）
+        if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported { s.isShutterSoundSuppressionEnabled = true }
         return s
     }
 
@@ -400,7 +393,7 @@ struct CapturedShot {
     var metadata: [String: Any] = [:]
     var liveMovie: URL?
     /// 仅 rawBracket：与 processed 一一对应的传感器数据。
-    var bayer: [BayerFrame] = []
+    var bayer: [BayerDump] = []
 }
 
 private final class PhotoReceiver: NSObject, AVCapturePhotoCaptureDelegate {
@@ -412,7 +405,7 @@ private final class PhotoReceiver: NSObject, AVCapturePhotoCaptureDelegate {
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         if let error { failure = error; return }
-        if keepBayer, photo.isRawPhoto, let px = photo.pixelBuffer, let f = BayerFrame(pixelBuffer: px, metadata: photo.metadata) { shot.bayer.append(f) }
+        if keepBayer, photo.isRawPhoto, let px = photo.pixelBuffer, let f = BayerDump(pixelBuffer: px, metadata: photo.metadata) { shot.bayer.append(f) }
         if photo.isRawPhoto, shot.raw != nil { return }          // DNG 只留第一张，省去重复编码
         guard let data = photo.fileDataRepresentation() else { return }
         if photo.isRawPhoto { shot.raw = data } else {
@@ -433,15 +426,19 @@ private final class PhotoReceiver: NSObject, AVCapturePhotoCaptureDelegate {
     }
 }
 
-extension BayerFrame {
-    /// 从系统给出的 14 位 Bayer 缓冲拷出数据。缓冲会被相机回收复用，必须在回调内拷贝。
+/// 一帧传感器数据：写成参考项目 RAW 引擎读取的 16 位裸文件，附带换算所需的说明。
+struct BayerDump {
+    var path: String
+    var facts: RawFacts
+
+    /// 缓冲会被相机回收复用，必须在回调内拷贝。
     init?(pixelBuffer px: CVPixelBuffer, metadata: [String: Any]) {
-        let pattern: Pattern
+        let cfa: Int
         switch CVPixelBufferGetPixelFormatType(px) {
-        case kCVPixelFormatType_14Bayer_RGGB: pattern = .rggb
-        case kCVPixelFormatType_14Bayer_GRBG: pattern = .grbg
-        case kCVPixelFormatType_14Bayer_GBRG: pattern = .gbrg
-        case kCVPixelFormatType_14Bayer_BGGR: pattern = .bggr
+        case kCVPixelFormatType_14Bayer_RGGB: cfa = 0
+        case kCVPixelFormatType_14Bayer_GRBG: cfa = 1
+        case kCVPixelFormatType_14Bayer_GBRG: cfa = 2
+        case kCVPixelFormatType_14Bayer_BGGR: cfa = 3
         default: return nil
         }
         CVPixelBufferLockBaseAddress(px, .readOnly)
@@ -449,17 +446,32 @@ extension BayerFrame {
         guard let base = CVPixelBufferGetBaseAddress(px) else { return nil }
         let w = CVPixelBufferGetWidth(px) / 2 * 2, h = CVPixelBufferGetHeight(px) / 2 * 2, row = CVPixelBufferGetBytesPerRow(px)
         guard w > 0, h > 0 else { return nil }
-        var d = [UInt16](repeating: 0, count: w * h)
-        d.withUnsafeMutableBytes { dst in
-            for y in 0..<h { memcpy(dst.baseAddress! + y * w * 2, base + y * row, w * 2) }
-        }
+        var d = Data(count: w * h * 2)
+        d.withUnsafeMutableBytes { dst in for y in 0..<h { memcpy(dst.baseAddress! + y * w * 2, base + y * row, w * 2) } }
+
         let dng = metadata[kCGImagePropertyDNGDictionary as String] as? [String: Any] ?? [:]
-        func number(_ k: CFString) -> Float? {
-            if let n = dng[k as String] as? NSNumber { return n.floatValue }
-            return (dng[k as String] as? [NSNumber])?.first?.floatValue
+        func list(_ k: CFString) -> [Float]? {
+            if let n = dng[k as String] as? NSNumber { return [n.floatValue] }
+            return (dng[k as String] as? [NSNumber])?.map(\.floatValue)
         }
-        let black = number(kCGImagePropertyDNGBlackLevel) ?? 528, white = number(kCGImagePropertyDNGWhiteLevel) ?? 16383
-        guard white > black + 100 else { return nil }
-        self.init(width: w, height: h, data: d, pattern: pattern, black: black, white: white)
+        let black = list(kCGImagePropertyDNGBlackLevel) ?? [528], white = list(kCGImagePropertyDNGWhiteLevel)?.first ?? 16383
+        guard let neutral = list(kCGImagePropertyDNGAsShotNeutral), neutral.count == 3 else { return nil }
+        facts = RawFacts(cfa: cfa, black: black.count >= 4 ? Array(black.prefix(4)) : Array(repeating: black.first ?? 528, count: 4), white: Int(white), width: w, height: h,
+                         neutral: neutral, forward: list(kCGImagePropertyDNGForwardMatrix2) ?? list(kCGImagePropertyDNGForwardMatrix1),
+                         colorMatrix: list(kCGImagePropertyDNGColorMatrix2) ?? list(kCGImagePropertyDNGColorMatrix1))
+        path = Scratch.file("raw")
+        guard (try? d.write(to: URL(fileURLWithPath: path))) != nil else { return nil }
     }
+}
+
+/// 拍摄过程用的临时文件。
+enum Scratch {
+    private static let dir: String = {
+        let d = NSTemporaryDirectory() + "shots"
+        try? FileManager.default.removeItem(atPath: d)
+        try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+        return d
+    }()
+    static func file(_ ext: String) -> String { "\(dir)/\(UUID().uuidString).\(ext)" }
+    static func remove(_ p: [String]) { for f in p { try? FileManager.default.removeItem(atPath: f) } }
 }

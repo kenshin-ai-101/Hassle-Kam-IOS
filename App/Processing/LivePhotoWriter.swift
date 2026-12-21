@@ -1,6 +1,6 @@
 import AVFoundation
 import CoreImage
-import HengjuanCore
+import LunaCore
 
 /// 把实况照片的视频重新裁切、调色，并写入与静帧配对所需的元数据。
 /// 用导出会话会丢掉“静帧时刻”这条元数据轨，所以这里逐样本读写。
@@ -79,7 +79,7 @@ enum LivePhotoWriter {
             var img = orient(CIImage(cvPixelBuffer: px), transform)
             img = img.cropped(to: CGRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height))
                 .transformed(by: CGAffineTransform(translationX: -CGFloat(crop.x), y: -CGFloat(crop.y)))
-            context.render(render(img), to: dst, bounds: CGRect(origin: .zero, size: size), colorSpace: LookRenderer.p3)
+            context.render(render(img), to: dst, bounds: CGRect(origin: .zero, size: size), colorSpace: LookRenderer.srgb)
             adaptor.append(dst, withPresentationTime: CMSampleBufferGetPresentationTimeStamp(sample))
         }
         input.markAsFinished()
