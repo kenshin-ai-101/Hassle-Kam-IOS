@@ -7,25 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		3AEA9961BCF14B19049813BA /* LunaCore in Frameworks */ = {
-			isa = PBXBuildFile;
-			productRef = 5538FD048A6D3F9B4E53EABD;
-		};
-		BBED71A691CB52C0542F1CA5 /* LunaCore in Frameworks */ = {
-			isa = PBXBuildFile;
-			productRef = 4F720F8EF4DDECC247A68A26;
-		};
-		366B8558C406BB30A0201976 /* HassleKamWidgets.appex in Embed Foundation Extensions */ = {
-			isa = PBXBuildFile;
-			fileRef = 53EDBC5C687FED47F055111C;
-			settings = {ATTRIBUTES = (RemoveHeadersOnCopy,);};
-		};
+		366B8558C406BB30A0201976 /* HassleKamWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 53EDBC5C687FED47F055111C /* HassleKamWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		3AEA9961BCF14B19049813BA /* LunaCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5538FD048A6D3F9B4E53EABD /* LunaCore */; };
+		BBED71A691CB52C0542F1CA5 /* LunaCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4F720F8EF4DDECC247A68A26 /* LunaCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		431387EB7262E1CFC79B125E /* proxy */ = {
+		431387EB7262E1CFC79B125E /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
-			containerPortal = 46F86FAA6BBF9AC94A7E4595;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = F27F1A2B188766BA9BB50463;
 			remoteInfo = HassleKamWidgets;
@@ -39,7 +29,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				366B8558C406BB30A0201976,
+				366B8558C406BB30A0201976 /* HassleKamWidgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -47,56 +37,14 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		904235FF54677AEB544F4E32 /* HassleKam.app */ = {
-			isa = PBXFileReference;
-			explicitFileType = wrapper.application;
-			includeInIndex = 0;
-			path = HassleKam.app;
-			sourceTree = BUILT_PRODUCTS_DIR;
-		};
-		53EDBC5C687FED47F055111C /* HassleKamWidgets.appex */ = {
-			isa = PBXFileReference;
-			explicitFileType = "wrapper.app-extension";
-			includeInIndex = 0;
-			path = HassleKamWidgets.appex;
-			sourceTree = BUILT_PRODUCTS_DIR;
-		};
-		F596810F6784EEED7A554B5E /* Project.xcconfig */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = text.xcconfig;
-			path = Project.xcconfig;
-			sourceTree = "<group>";
-		};
-		C68F28019F59C7E228AD7D1F /* App-Info.plist */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = text.plist.xml;
-			path = "App-Info.plist";
-			sourceTree = "<group>";
-		};
-		AE60F8873BEB6F0152CD8EF5 /* Widget-Info.plist */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = text.plist.xml;
-			path = "Widget-Info.plist";
-			sourceTree = "<group>";
-		};
-		42AE1087D66D6A1736062D55 /* App.entitlements */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = text.plist.entitlements;
-			path = App.entitlements;
-			sourceTree = "<group>";
-		};
-		5767B5D091C2EE211199BCD9 /* Widget.entitlements */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = text.plist.entitlements;
-			path = Widget.entitlements;
-			sourceTree = "<group>";
-		};
-		60A692368BCB026854E44672 /* README.md */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = net.daringfireball.markdown;
-			path = README.md;
-			sourceTree = "<group>";
-		};
+		42AE1087D66D6A1736062D55 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+		53EDBC5C687FED47F055111C /* HassleKamWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HassleKamWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5767B5D091C2EE211199BCD9 /* Widget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widget.entitlements; sourceTree = "<group>"; };
+		60A692368BCB026854E44672 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		904235FF54677AEB544F4E32 /* HassleKam.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HassleKam.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AE60F8873BEB6F0152CD8EF5 /* Widget-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Widget-Info.plist"; sourceTree = "<group>"; };
+		C68F28019F59C7E228AD7D1F /* App-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "App-Info.plist"; sourceTree = "<group>"; };
+		F596810F6784EEED7A554B5E /* Project.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Project.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -118,55 +66,55 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		EEEB984DBA67E7930AEF098D /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				3AEA9961BCF14B19049813BA,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		C21CBA73CA96341AED36FFB1 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				BBED71A691CB52C0542F1CA5,
+				BBED71A691CB52C0542F1CA5 /* LunaCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EEEB984DBA67E7930AEF098D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3AEA9961BCF14B19049813BA /* LunaCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		4B7F299AE647B1CE1D495ABB /* Config */ = {
-			isa = PBXGroup;
-			children = (
-				F596810F6784EEED7A554B5E,
-				C68F28019F59C7E228AD7D1F,
-				42AE1087D66D6A1736062D55,
-				AE60F8873BEB6F0152CD8EF5,
-				5767B5D091C2EE211199BCD9,
-			);
-			path = Config;
-			sourceTree = "<group>";
-		};
 		49108901BA9D37D35762520D /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				904235FF54677AEB544F4E32,
-				53EDBC5C687FED47F055111C,
+				904235FF54677AEB544F4E32 /* HassleKam.app */,
+				53EDBC5C687FED47F055111C /* HassleKamWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		FE9E95108EB21EAFFEFF7B8A /* Root */ = {
+		4B7F299AE647B1CE1D495ABB /* Config */ = {
 			isa = PBXGroup;
 			children = (
-				60A692368BCB026854E44672,
-				4FBEFC38056C40AFE9E72A97,
-				54DCBFE43835A36C03641EE7,
-				7D5027BE049DA6C152071B04,
-				4B7F299AE647B1CE1D495ABB,
-				49108901BA9D37D35762520D,
+				F596810F6784EEED7A554B5E /* Project.xcconfig */,
+				C68F28019F59C7E228AD7D1F /* App-Info.plist */,
+				42AE1087D66D6A1736062D55 /* App.entitlements */,
+				AE60F8873BEB6F0152CD8EF5 /* Widget-Info.plist */,
+				5767B5D091C2EE211199BCD9 /* Widget.entitlements */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		FE9E95108EB21EAFFEFF7B8A = {
+			isa = PBXGroup;
+			children = (
+				60A692368BCB026854E44672 /* README.md */,
+				4FBEFC38056C40AFE9E72A97 /* App */,
+				54DCBFE43835A36C03641EE7 /* Shared */,
+				7D5027BE049DA6C152071B04 /* Widget */,
+				4B7F299AE647B1CE1D495ABB /* Config */,
+				49108901BA9D37D35762520D /* Products */,
 			);
 			sourceTree = "<group>";
 		};
@@ -175,49 +123,52 @@
 /* Begin PBXNativeTarget section */
 		EE6DB360538A4D3C4697A6F9 /* HassleKam */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = FF7259B0DCBBE475EAB9296F;
+			buildConfigurationList = FF7259B0DCBBE475EAB9296F /* Build configuration list for PBXNativeTarget "HassleKam" */;
 			buildPhases = (
-				10FD9A4527FCF76335B842F0,
-				EEEB984DBA67E7930AEF098D,
-				6D20E72F3204E0E09C0C1F91,
-				FC6D9A9CFE455913F099094E,
+				10FD9A4527FCF76335B842F0 /* Sources */,
+				EEEB984DBA67E7930AEF098D /* Frameworks */,
+				6D20E72F3204E0E09C0C1F91 /* Resources */,
+				FC6D9A9CFE455913F099094E /* Embed Foundation Extensions */,
 			);
-			buildRules = ();
+			buildRules = (
+			);
 			dependencies = (
-				2254342BECCEAFBD04538E0A,
+				2254342BECCEAFBD04538E0A /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				4FBEFC38056C40AFE9E72A97,
-				54DCBFE43835A36C03641EE7,
+				4FBEFC38056C40AFE9E72A97 /* App */,
+				54DCBFE43835A36C03641EE7 /* Shared */,
 			);
 			name = HassleKam;
 			packageProductDependencies = (
-				5538FD048A6D3F9B4E53EABD,
+				5538FD048A6D3F9B4E53EABD /* LunaCore */,
 			);
 			productName = HassleKam;
-			productReference = 904235FF54677AEB544F4E32;
+			productReference = 904235FF54677AEB544F4E32 /* HassleKam.app */;
 			productType = "com.apple.product-type.application";
 		};
 		F27F1A2B188766BA9BB50463 /* HassleKamWidgets */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 728886983959F41FEF2B870A;
+			buildConfigurationList = 728886983959F41FEF2B870A /* Build configuration list for PBXNativeTarget "HassleKamWidgets" */;
 			buildPhases = (
-				C86A7DA7E6646398570B8EDD,
-				C21CBA73CA96341AED36FFB1,
-				9543451CCE71BFCCA25028FC,
+				C86A7DA7E6646398570B8EDD /* Sources */,
+				C21CBA73CA96341AED36FFB1 /* Frameworks */,
+				9543451CCE71BFCCA25028FC /* Resources */,
 			);
-			buildRules = ();
-			dependencies = ();
+			buildRules = (
+			);
+			dependencies = (
+			);
 			fileSystemSynchronizedGroups = (
-				54DCBFE43835A36C03641EE7,
-				7D5027BE049DA6C152071B04,
+				54DCBFE43835A36C03641EE7 /* Shared */,
+				7D5027BE049DA6C152071B04 /* Widget */,
 			);
 			name = HassleKamWidgets;
 			packageProductDependencies = (
-				4F720F8EF4DDECC247A68A26,
+				4F720F8EF4DDECC247A68A26 /* LunaCore */,
 			);
 			productName = HassleKamWidgets;
-			productReference = 53EDBC5C687FED47F055111C;
+			productReference = 53EDBC5C687FED47F055111C /* HassleKamWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -225,8 +176,20 @@
 /* Begin PBXProject section */
 		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
 			isa = PBXProject;
-			attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = {EE6DB360538A4D3C4697A6F9 = {CreatedOnToolsVersion = 16.0;}; F27F1A2B188766BA9BB50463 = {CreatedOnToolsVersion = 16.0;};};};
-			buildConfigurationList = CE36D6306C17890370B358E3;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					EE6DB360538A4D3C4697A6F9 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					F27F1A2B188766BA9BB50463 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = CE36D6306C17890370B358E3 /* Build configuration list for PBXProject "HassleKam" */;
 			developmentRegion = "zh-Hans";
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -237,15 +200,15 @@
 			mainGroup = FE9E95108EB21EAFFEFF7B8A;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				A46A1BCE0B67C45BEC8F435B,
+				A46A1BCE0B67C45BEC8F435B /* XCLocalSwiftPackageReference "Packages/LunaCore" */,
 			);
 			preferredProjectObjectVersion = 77;
-			productRefGroup = 49108901BA9D37D35762520D;
+			productRefGroup = 49108901BA9D37D35762520D /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				EE6DB360538A4D3C4697A6F9,
-				F27F1A2B188766BA9BB50463,
+				EE6DB360538A4D3C4697A6F9 /* HassleKam */,
+				F27F1A2B188766BA9BB50463 /* HassleKamWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -254,13 +217,15 @@
 		6D20E72F3204E0E09C0C1F91 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		9543451CCE71BFCCA25028FC /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
@@ -269,29 +234,148 @@
 		10FD9A4527FCF76335B842F0 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		C86A7DA7E6646398570B8EDD /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		2254342BECCEAFBD04538E0A /* dep */ = {
+		2254342BECCEAFBD04538E0A /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = F27F1A2B188766BA9BB50463;
-			targetProxy = 431387EB7262E1CFC79B125E;
+			target = F27F1A2B188766BA9BB50463 /* HassleKamWidgets */;
+			targetProxy = 431387EB7262E1CFC79B125E /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		256E38B9AD99174FCA76C36E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Widget-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HK_BUNDLE_ID).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		6D8EEEC24C1D3BD3C40746C4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "IconNoel1 IconNoel2 IconNoel3 IconNoel4 IconNoel5 IconNoel6 IconNoel7 IconNoel8 IconNoel9 IconNoel10";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/App-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HK_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A1226A94A7966F2B037047A2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = F596810F6784EEED7A554B5E /* Project.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 3;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = R4GZTS9G4Z;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 2.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		CB6D791D499FFF06C2A71D79 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Widget-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HK_BUNDLE_ID).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		D43489287233B531E3CC8FD9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "IconNoel1 IconNoel2 IconNoel3 IconNoel4 IconNoel5 IconNoel6 IconNoel7 IconNoel8 IconNoel9 IconNoel10";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/App-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HK_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
 		EC5143D06C323505CCDFE551 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = F596810F6784EEED7A554B5E;
+			baseConfigurationReference = F596810F6784EEED7A554B5E /* Project.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -299,6 +383,7 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = R4GZTS9G4Z;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -314,134 +399,32 @@
 			};
 			name = Debug;
 		};
-		A1226A94A7966F2B037047A2 /* Release */ = {
-			isa = XCBuildConfiguration;
-			baseConfigurationReference = F596810F6784EEED7A554B5E;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
-				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 2.0;
-				SDKROOT = iphoneos;
-				SWIFT_COMPILATION_MODE = wholemodule;
-				SWIFT_VERSION = 5.0;
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
-		D43489287233B531E3CC8FD9 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "IconNoel1 IconNoel2 IconNoel3 IconNoel4 IconNoel5 IconNoel6 IconNoel7 IconNoel8 IconNoel9 IconNoel10";
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Config/App-Info.plist";
-				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
-				PRODUCT_BUNDLE_IDENTIFIER = "$(HK_BUNDLE_ID)";
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				TARGETED_DEVICE_FAMILY = 1;
-			};
-			name = Debug;
-		};
-		6D8EEEC24C1D3BD3C40746C4 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "IconNoel1 IconNoel2 IconNoel3 IconNoel4 IconNoel5 IconNoel6 IconNoel7 IconNoel8 IconNoel9 IconNoel10";
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Config/App-Info.plist";
-				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
-				PRODUCT_BUNDLE_IDENTIFIER = "$(HK_BUNDLE_ID)";
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				TARGETED_DEVICE_FAMILY = 1;
-			};
-			name = Release;
-		};
-		CB6D791D499FFF06C2A71D79 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Config/Widget-Info.plist";
-				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks",);
-				PRODUCT_BUNDLE_IDENTIFIER = "$(HK_BUNDLE_ID).widgets";
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				TARGETED_DEVICE_FAMILY = 1;
-			};
-			name = Debug;
-		};
-		256E38B9AD99174FCA76C36E /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Config/Widget-Info.plist";
-				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks",);
-				PRODUCT_BUNDLE_IDENTIFIER = "$(HK_BUNDLE_ID).widgets";
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				TARGETED_DEVICE_FAMILY = 1;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		CE36D6306C17890370B358E3 /* Build configuration list for project */ = {
+		728886983959F41FEF2B870A /* Build configuration list for PBXNativeTarget "HassleKamWidgets" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				EC5143D06C323505CCDFE551,
-				A1226A94A7966F2B037047A2,
+				CB6D791D499FFF06C2A71D79 /* Debug */,
+				256E38B9AD99174FCA76C36E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		FF7259B0DCBBE475EAB9296F /* Build configuration list for app */ = {
+		CE36D6306C17890370B358E3 /* Build configuration list for PBXProject "HassleKam" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				D43489287233B531E3CC8FD9,
-				6D8EEEC24C1D3BD3C40746C4,
+				EC5143D06C323505CCDFE551 /* Debug */,
+				A1226A94A7966F2B037047A2 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		728886983959F41FEF2B870A /* Build configuration list for wid */ = {
+		FF7259B0DCBBE475EAB9296F /* Build configuration list for PBXNativeTarget "HassleKam" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				CB6D791D499FFF06C2A71D79,
-				256E38B9AD99174FCA76C36E,
+				D43489287233B531E3CC8FD9 /* Debug */,
+				6D8EEEC24C1D3BD3C40746C4 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -456,16 +439,15 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		5538FD048A6D3F9B4E53EABD /* LunaCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = LunaCore;
-		};
 		4F720F8EF4DDECC247A68A26 /* LunaCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = LunaCore;
 		};
+		5538FD048A6D3F9B4E53EABD /* LunaCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LunaCore;
+		};
 /* End XCSwiftPackageProductDependency section */
-
 	};
 	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
 }
