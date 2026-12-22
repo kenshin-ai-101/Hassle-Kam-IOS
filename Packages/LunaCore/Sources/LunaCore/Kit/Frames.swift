@@ -49,7 +49,15 @@ extension Bitmap {
 
 public struct ShotFacts: Sendable { public var seconds: Double, iso: Int, aperture: Double, focal35: Double, zoom: Double, rotation: Int
     public init(seconds: Double, iso: Int, aperture: Double, focal35: Double, zoom: Double, rotation: Int) { self.seconds = seconds; self.iso = iso; self.aperture = aperture; self.focal35 = focal35; self.zoom = zoom; self.rotation = rotation }
-    var meta: ShotMeta { ShotMeta(exposureNs: Int64(seconds * 1e9), iso: Int32(iso), aperture: Float(aperture), focalMm: 0, eq35: Float(focal35), zoom: Float(zoom), rotation: Int32(rotation)) } }
+    var meta: ShotMeta { ShotMeta(exposureNs: exposureNs(seconds), iso: Int32(iso), aperture: Float(aperture), focalMm: 0, eq35: Float(focal35), zoom: Float(zoom), rotation: Int32(rotation)) } }
+
+/// 曝光秒数转纳秒。无效、NaN、无穷大都退回 -1，避免 `Int64` 转换直接 trap。
+func exposureNs(_ seconds: Double) -> Int64 {
+    guard seconds.isFinite, seconds > 0 else { return -1 }
+    let ns = seconds * 1e9
+    guard ns.isFinite, ns < Double(Int64.max) else { return -1 }
+    return Int64(ns)
+}
 
 /// 传感器数据的说明。各数组按参考项目 RawHq.Meta 的约定：增益顺序 R、Gr、Gb、B，矩阵为相机 → 线性 sRGB。
 public struct RawFacts: Sendable { public var cfa: Int, black: [Float], white: Int, width: Int, height: Int
@@ -129,7 +137,7 @@ public enum Developer {
         setFormat(.pano65x24)
         let l = KList(frames.map { XpanPanorama.PanoFrame(file: File($0.path), yawDeg: Float($0.yaw), pitchDeg: Float($0.pitch), rollDeg: Float($0.roll)) })
         var b = try XpanPanorama.stitch(frames: l, iso: Int32(iso), rotation: Int32(rotation), filter: look.filterValue, hFovDeg: Float(horizontalFOV)) { progress(Int($0)) }
-        if star > 0 { b = StarburstEngine.applyToBitmap(bmp: b, stop: Int32(star), iso: Int32(iso), exposureNs: Int64(seconds * 1e9)) }
+        if star > 0 { b = StarburstEngine.applyToBitmap(bmp: b, stop: Int32(star), iso: Int32(iso), exposureNs: exposureNs(seconds)) }
         return b }
 }
 
@@ -144,7 +152,7 @@ public enum Starburst {
     public static let labels = ["f/1.48", "f/1.8", "f/2.8", "f/4"]
     public static func detect(_ b: Bitmap, iso: Int, seconds: Double, previous: [Source]) -> [Source] {
         let t = previous.isEmpty ? nil : FloatArray(previous.flatMap { [$0.x, $0.y] })
-        return Array(StarburstEngine.detectSources(src: b, maxSources: 16, iso: Int32(iso), exposureNs: Int64(seconds * 1e9), prevTracks: t)).map { Source(x: $0.nx, y: $0.ny, radius: $0.radiusNorm, strength: $0.strength, r: Int($0.r), g: Int($0.g), b: Int($0.b)) } }
+        return Array(StarburstEngine.detectSources(src: b, maxSources: 16, iso: Int32(iso), exposureNs: exposureNs(seconds), prevTracks: t)).map { Source(x: $0.nx, y: $0.ny, radius: $0.radiusNorm, strength: $0.strength, r: Int($0.r), g: Int($0.g), b: Int($0.b)) } }
     /// 画在黑底上的星芒层，用滤色方式叠到画面上。
     public static func overlay(_ s: [Source], stop: Int, width: Int, height: Int) -> Bitmap {
         let b = Bitmap.createBitmap(Int32(width), Int32(height)); b.px.fill(-16777216)
@@ -157,7 +165,7 @@ public enum Starburst {
 public struct FrameAdvice: Sendable, Equatable, Identifiable { public var id: Int; public var x, y, scale, zoom: Float; public var caption, filter, scene, pose: String; public var roll: Float; public var optimal, zoomOut: Bool; public var rollMode, elevation, recon: Int }
 public struct OrientationAdvice: Sendable, Equatable { public var portrait: Bool, confidence: Float, reason: String }
 public enum LunaFrame {
-    public static func analyze(_ b: Bitmap, format: FrameFormat, zoom: Double, maxZoom: Double, focal35: Double, offset: Int, roll: Double, pitch: Double, uprightCW: Int, allowRecon: Bool, tele: Double?) -> [FrameAdvice] {
-        let l = Array(LunaFrameEngine.analyze(bmp: b, currentZoom: Float(zoom), maxZoom: Float(maxZoom), currentEq35Mm: Float(focal35), geminiApiKey: "", langCode: "zh", candidateOffset: Int32(offset), rollDeg: Float(roll), pitchDeg: Float(pitch), uprightCwDeg: Int32(uprightCW), allowRecon: allowRecon, hasTele: tele != nil, teleBaseEqMm: Float(tele ?? 0)))
+    public static func analyze(_ b: Bitmap, format: FrameFormat, zoom: Double, maxZoom: Double, focal35: Double, offset: Int, roll: Double, pitch: Double, uprightCW: Int, allowRecon: Bool, tele: Double?, geminiKey: String = "") -> [FrameAdvice] {
+        let l = Array(LunaFrameEngine.analyze(bmp: b, currentZoom: Float(zoom), maxZoom: Float(maxZoom), currentEq35Mm: Float(focal35), geminiApiKey: geminiKey, langCode: "zh", candidateOffset: Int32(offset), rollDeg: Float(roll), pitchDeg: Float(pitch), uprightCwDeg: Int32(uprightCW), allowRecon: allowRecon, hasTele: tele != nil, teleBaseEqMm: Float(tele ?? 0)))
         return l.enumerated().map { i, p in FrameAdvice(id: i, x: p.normCx, y: p.normCy, scale: p.cropScale, zoom: p.zoomMul, caption: p.caption, filter: p.suggestedFilterName, scene: p.envLabel, pose: p.poseHint, roll: p.targetRollDeg, optimal: p.alreadyOptimal, zoomOut: p.needsZoomOut, rollMode: Int(p.rollMode), elevation: Int(p.elevMode), recon: Int(p.reconMode)) } }
     public static func orientation(_ b: Bitmap, pitch: Double, uprightCW: Int) -> OrientationAdvice { let o = LunaFrameEngine.analyzeOrientation(src: b, pitchDeg: Float(pitch), uprightCwDeg: Int32(uprightCW)); return OrientationAdvice(portrait: o.recommendPortrait, confidence: o.confidence, reason: o.reason) } }

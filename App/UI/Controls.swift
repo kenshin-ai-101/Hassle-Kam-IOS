@@ -74,14 +74,29 @@ struct HDRButton: View {
         let s = model.settings.hdr, lit = s == 1 || (s == 0 && model.hdrActive)
         Button { model.cycleHDR() } label: {
             VStack(spacing: 0) {
-                Text("HDR").font(.ui(size: x2d ? 10 : 12, weight: .heavy)).strikethrough(s == 2)
+                Text("HDR").font(.ui(size: x2d ? 10 : 12, weight: .heavy))
                 if s == 0 { Text("AUTO").font(.ui(size: 7, weight: .bold)) }
             }
-            .foregroundStyle(lit ? Color(hex: 0xFFC15E) : Theme.ink(light).opacity(s == 2 ? 0.45 : 0.75))
+            .foregroundStyle(lit ? Color(hex: 0xFFC15E) : Theme.ink(light).opacity(s == 2 ? 0.55 : 0.75))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(RoundedRectangle(cornerRadius: x2d ? 13 : 10).fill(lit ? Color(hex: 0x52FF9424) : light ? .black.opacity(0.06) : .black.opacity(0.48)))
-            .overlay(RoundedRectangle(cornerRadius: x2d ? 13 : 10).strokeBorder(lit ? Color(hex: 0xEEFFA438) : Theme.line(light), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: x2d ? 13 : 10).strokeBorder(lit ? Color(hex: 0xEEFFA438) : (s == 2 ? Color(hex: 0xFFFF5A4A) : Theme.line(light)), lineWidth: s == 2 ? 1.6 : 1))
+            .overlay { if s == 2 { HDROffSlash(x2d: x2d) } }
         }.pressable()
+    }
+}
+
+/// 原版 HDR 关闭：左上到右下的粗斜杠，底下深色、上面亮色，比一条删除线醒目。
+struct HDROffSlash: View {
+    var x2d = false
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height, dx = w * 0.28, dy = h * 0.28
+            Path { p in p.move(to: CGPoint(x: w / 2 - dx, y: h / 2 - dy)); p.addLine(to: CGPoint(x: w / 2 + dx, y: h / 2 + dy)) }
+                .stroke(Color.black.opacity(0.85), style: StrokeStyle(lineWidth: x2d ? 3.4 : 3.8, lineCap: .round))
+            Path { p in p.move(to: CGPoint(x: w / 2 - dx, y: h / 2 - dy)); p.addLine(to: CGPoint(x: w / 2 + dx, y: h / 2 + dy)) }
+                .stroke(Color(hex: 0xFFFF6A4A), style: StrokeStyle(lineWidth: x2d ? 1.6 : 1.8, lineCap: .round))
+        }.allowsHitTesting(false)
     }
 }
 
@@ -119,13 +134,18 @@ struct StarPopup: View {
 /// 镜头切换。classic：取景框内的竖排刻度；其他：快门旁的圆形按钮列。
 struct LensPicker: View {
     @Environment(CameraModel.self) private var model
-    var ladder = false, scale: CGFloat = 1
+    var ladder = false, scale: CGFloat = 1, millimeters = false
     var body: some View {
         VStack(spacing: ladder ? 4 : 9 * scale) {
             ForEach(model.stops.reversed(), id: \.self) { s in
-                let sel = s == model.stop, label = sel && model.zoom > 1.01 ? LensMath.label(model.ratio) : LensMath.label(Double(s.ratio))
+                let sel = s == model.stop
+                let mm = Int((Double(s.focal35) * (sel ? model.zoom : 1)).rounded())
+                let label = millimeters ? "\(mm)" : (sel && model.zoom > 1.01 ? LensMath.label(model.ratio) : LensMath.label(Double(s.ratio)))
                 Button { model.choose(s) } label: {
-                    Text(label + (sel ? "×" : "")).font(.ui(size: (ladder ? 12 : 12.5) * scale, weight: sel ? .bold : .medium)).monospacedDigit()
+                    VStack(spacing: 0) {
+                        Text(millimeters ? label : label + (sel ? "×" : "")).font(.ui(size: (ladder ? 12 : 12.5) * scale, weight: sel ? .bold : .medium)).monospacedDigit()
+                        if millimeters, sel { Text("mm").font(.ui(size: 8 * scale, weight: .semibold)) }
+                    }
                         .foregroundStyle(sel ? Theme.orange : .white.opacity(0.92))
                         .frame(width: 33 * scale, height: 33 * scale)
                         .background(Circle().fill(.black.opacity(ladder ? 0.35 : 0.55)))
@@ -168,6 +188,7 @@ struct EVSlider: View {
 struct Thumb: View {
     @Environment(CameraModel.self) private var model
     var round = true
+    @State private var pulse = false
     var body: some View {
         Button { if model.last != nil { model.sheet = .review } } label: {
             ZStack {
@@ -175,6 +196,11 @@ struct Thumb: View {
                 if let i = model.last?.image { Image(uiImage: i).resizable().scaledToFill().clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 6))) }
             }.overlay((round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 6))).stroke(.white.opacity(0.35), lineWidth: 1))
         }.pressable(0.9).accessibilityLabel("最近的照片")
+        .scaleEffect(pulse ? 1.18 : 1)
+        .onChange(of: model.thumbTick) { _, _ in
+            pulse = true
+            withAnimation(.easeOut(duration: 0.15)) { pulse = false }
+        }
     }
 }
 

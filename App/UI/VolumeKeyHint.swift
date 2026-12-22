@@ -221,53 +221,55 @@ private struct ActionIcon: View {
     enum Kind { case aperture, shutter, frame }
     var kind: Kind, accent: Color
     var body: some View {
-        Canvas { c, size in
-            let w = size.width, h = size.height, cx = w / 2, cy = h / 2, m = min(w, h)
-            let box = Path(roundedRect: CGRect(x: 0.8, y: 0.8, width: w - 1.6, height: h - 1.6), cornerRadius: 10)
-            // 图标底：上亮下暗，细描边，中间一团柔光
-            c.fill(box, with: .linearGradient(Gradient(colors: [accent.opacity(0x42 / 255.0), accent.opacity(0x1A / 255.0)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
-            c.stroke(box, with: .color(accent.opacity(0x88 / 255.0)), lineWidth: 1.15)
-            let gr = m * 0.42
-            c.fill(Path(ellipseIn: CGRect(x: cx - gr, y: cy - gr, width: 2 * gr, height: 2 * gr)), with: .radialGradient(Gradient(colors: [accent.opacity(0x40 / 255.0), .clear]), center: CGPoint(x: cx, y: cy), startRadius: 0, endRadius: gr))
-            switch kind {
-            case .aperture:
-                let r = m * 0.27, inner = r * 0.44
-                c.stroke(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r)), with: .color(accent), style: StrokeStyle(lineWidth: 1.55, lineCap: .round))
-                var blades = Path()
-                for k in 0..<6 {
-                    let a1 = Double(k) * 60 * .pi / 180, a2 = (Double(k) * 60 + 74) * .pi / 180
-                    blades.move(to: CGPoint(x: cx + cos(a1) * inner, y: cy + sin(a1) * inner))
-                    blades.addLine(to: CGPoint(x: cx + cos(a2) * r * 0.96, y: cy + sin(a2) * r * 0.96))
-                }
-                c.stroke(blades, with: .color(accent), style: StrokeStyle(lineWidth: 1.25, lineCap: .round))
-                let d = r * 0.16
-                c.fill(Path(ellipseIn: CGRect(x: cx - d, y: cy - d, width: 2 * d, height: 2 * d)), with: .color(.white))
-            case .shutter:
-                let outer = m * 0.28, inner = outer * 0.64
-                c.stroke(Path(ellipseIn: CGRect(x: cx - outer, y: cy - outer, width: 2 * outer, height: 2 * outer)), with: .color(.white), lineWidth: 1.65)
-                c.fill(Path(ellipseIn: CGRect(x: cx - inner, y: cy - inner, width: 2 * inner, height: 2 * inner)), with: .color(accent))
-                let hx = cx - inner * 0.28, hy = cy - inner * 0.28, hr = inner * 0.22
-                c.fill(Path(ellipseIn: CGRect(x: hx - hr, y: hy - hr, width: 2 * hr, height: 2 * hr)), with: .color(Color(hex: 0xAAFFFFFF)))
-            case .frame:
-                let b = m * 0.29, arm = b * 0.46
-                var corners = Path()
-                for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                    let x = cx + sx * b, y = cy + sy * b
-                    corners.move(to: CGPoint(x: x, y: y - sy * arm)); corners.addLine(to: CGPoint(x: x, y: y)); corners.addLine(to: CGPoint(x: x - sx * arm, y: y))
-                }
-                c.stroke(corners, with: .color(Color(hex: 0xCCFFFFFF)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-                let sr = b * 0.66, mr = sr * 0.28
-                var star = Path()
-                star.move(to: CGPoint(x: cx, y: cy - sr))
-                star.addQuadCurve(to: CGPoint(x: cx + sr, y: cy), control: CGPoint(x: cx + mr * 0.4, y: cy - mr * 0.4))
-                star.addQuadCurve(to: CGPoint(x: cx, y: cy + sr), control: CGPoint(x: cx + mr * 0.4, y: cy + mr * 0.4))
-                star.addQuadCurve(to: CGPoint(x: cx - sr, y: cy), control: CGPoint(x: cx - mr * 0.4, y: cy + mr * 0.4))
-                star.addQuadCurve(to: CGPoint(x: cx, y: cy - sr), control: CGPoint(x: cx - mr * 0.4, y: cy - mr * 0.4))
-                star.closeSubpath()
-                c.fill(star, with: .color(accent))
-                let d = sr * 0.20
-                c.fill(Path(ellipseIn: CGRect(x: cx - d, y: cy - d, width: 2 * d, height: 2 * d)), with: .color(.white))
+        Canvas { c, size in draw(&c, size) }
+    }
+
+    private func draw(_ c: inout GraphicsContext, _ size: CGSize) {
+        let w = size.width, h = size.height, cx = w / 2, cy = h / 2, m = min(w, h)
+        let box = Path(roundedRect: CGRect(x: 0.8, y: 0.8, width: w - 1.6, height: h - 1.6), cornerRadius: 10)
+        // 图标底：上亮下暗，细描边，中间一团柔光
+        c.fill(box, with: .linearGradient(Gradient(colors: [accent.opacity(0x42 / 255.0), accent.opacity(0x1A / 255.0)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
+        c.stroke(box, with: .color(accent.opacity(0x88 / 255.0)), lineWidth: 1.15)
+        let gr = m * 0.42
+        c.fill(Path(ellipseIn: CGRect(x: cx - gr, y: cy - gr, width: 2 * gr, height: 2 * gr)), with: .radialGradient(Gradient(colors: [accent.opacity(0x40 / 255.0), .clear]), center: CGPoint(x: cx, y: cy), startRadius: 0, endRadius: gr))
+        switch kind {
+        case .aperture:
+            let r = m * 0.27, inner = r * 0.44
+            c.stroke(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r)), with: .color(accent), style: StrokeStyle(lineWidth: 1.55, lineCap: .round))
+            var blades = Path()
+            for k in 0..<6 {
+                let a1 = CGFloat(k) * 60 * .pi / 180, a2 = (CGFloat(k) * 60 + 74) * .pi / 180
+                blades.move(to: CGPoint(x: cx + cos(a1) * inner, y: cy + sin(a1) * inner))
+                blades.addLine(to: CGPoint(x: cx + cos(a2) * r * 0.96, y: cy + sin(a2) * r * 0.96))
             }
+            c.stroke(blades, with: .color(accent), style: StrokeStyle(lineWidth: 1.25, lineCap: .round))
+            let d = r * 0.16
+            c.fill(Path(ellipseIn: CGRect(x: cx - d, y: cy - d, width: 2 * d, height: 2 * d)), with: .color(.white))
+        case .shutter:
+            let outer = m * 0.28, inner = outer * 0.64
+            c.stroke(Path(ellipseIn: CGRect(x: cx - outer, y: cy - outer, width: 2 * outer, height: 2 * outer)), with: .color(.white), lineWidth: 1.65)
+            c.fill(Path(ellipseIn: CGRect(x: cx - inner, y: cy - inner, width: 2 * inner, height: 2 * inner)), with: .color(accent))
+            let hx = cx - inner * 0.28, hy = cy - inner * 0.28, hr = inner * 0.22
+            c.fill(Path(ellipseIn: CGRect(x: hx - hr, y: hy - hr, width: 2 * hr, height: 2 * hr)), with: .color(Color(hex: 0xAAFFFFFF)))
+        case .frame:
+            let b = m * 0.29, arm = b * 0.46
+            var corners = Path()
+            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] as [(CGFloat, CGFloat)] {
+                let x = cx + sx * b, y = cy + sy * b
+                corners.move(to: CGPoint(x: x, y: y - sy * arm)); corners.addLine(to: CGPoint(x: x, y: y)); corners.addLine(to: CGPoint(x: x - sx * arm, y: y))
+            }
+            c.stroke(corners, with: .color(Color(hex: 0xCCFFFFFF)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+            let sr = b * 0.66, mr = sr * 0.28
+            var star = Path()
+            star.move(to: CGPoint(x: cx, y: cy - sr))
+            star.addQuadCurve(to: CGPoint(x: cx + sr, y: cy), control: CGPoint(x: cx + mr * 0.4, y: cy - mr * 0.4))
+            star.addQuadCurve(to: CGPoint(x: cx, y: cy + sr), control: CGPoint(x: cx + mr * 0.4, y: cy + mr * 0.4))
+            star.addQuadCurve(to: CGPoint(x: cx - sr, y: cy), control: CGPoint(x: cx - mr * 0.4, y: cy + mr * 0.4))
+            star.addQuadCurve(to: CGPoint(x: cx, y: cy - sr), control: CGPoint(x: cx - mr * 0.4, y: cy - mr * 0.4))
+            star.closeSubpath()
+            c.fill(star, with: .color(accent))
+            let d = sr * 0.20
+            c.fill(Path(ellipseIn: CGRect(x: cx - d, y: cy - d, width: 2 * d, height: 2 * d)), with: .color(.white))
         }
     }
 }
@@ -300,10 +302,10 @@ private struct NoelModalDecor: View {
     private func flake(_ c: GraphicsContext, _ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat, _ alpha: Int) {
         var p = Path()
         for k in 0..<6 {
-            let a = Double(k) * .pi / 3, ca = cos(a), sa = sin(a)
+            let a = CGFloat(k) * .pi / 3, ca = cos(a), sa = sin(a)
             p.move(to: CGPoint(x: cx, y: cy)); p.addLine(to: CGPoint(x: cx + ca * r, y: cy + sa * r))
             let bx = cx + ca * r * 0.56, by = cy + sa * r * 0.56, bl = r * 0.28
-            for s in [-1.0, 1.0] { let ba = a + s * .pi / 3.2; p.move(to: CGPoint(x: bx, y: by)); p.addLine(to: CGPoint(x: bx + cos(ba) * bl, y: by + sin(ba) * bl)) }
+            for s: CGFloat in [-1, 1] { let ba = a + s * .pi / 3.2; p.move(to: CGPoint(x: bx, y: by)); p.addLine(to: CGPoint(x: bx + cos(ba) * bl, y: by + sin(ba) * bl)) }
         }
         c.stroke(p, with: .color(Color(hex: UInt32(alpha) << 24 | 0xEAF4FF)), style: StrokeStyle(lineWidth: max(1, r * 0.11), lineCap: .round))
     }

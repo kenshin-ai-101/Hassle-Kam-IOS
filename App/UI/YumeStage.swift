@@ -70,7 +70,7 @@ struct HoldStartButton: View {
                 c.stroke(circle(cx, cy, ringR), with: .color(argb(0x33, 0xFFFFFF)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 // 进度圈
                 if progress > 0.005 {
-                    var p = Path(); p.addArc(center: CGPoint(x: cx, y: cy), radius: ringR, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * progress), clockwise: false)
+                    var p = Path(); p.addArc(center: CGPoint(x: cx, y: cy), radius: ringR, startAngle: .degrees(-90), endAngle: .degrees(-90.0 + 360.0 * Double(progress)), clockwise: false)
                     c.stroke(p, with: .color(argb(255, 0xFF4638)), style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
                 }
                 // 立体红色按钮
@@ -198,7 +198,9 @@ struct YumeStage: View {
     var impact: () -> Void
     var done: () -> Void
     @State private var st = StageState()
-    @State private var greetIn = false, greetDot = false, greetSettled = false
+    @State private var greetIn = false
+    @State private var greetDot = false
+    @State private var greetSettled = false
     @State private var hintPulse = false
 
     var body: some View {

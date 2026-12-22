@@ -45,6 +45,8 @@ final class CameraModel {
     private(set) var countdown: Double?
     private(set) var doubleOverlay: UIImage?
     private(set) var last: Developed?
+    /// 每出一张新片加 1，缩略图跟着弹一下（原版 l00）。
+    private(set) var thumbTick = 0
     private(set) var remaining = 0
     private(set) var splash: String?
     private(set) var focusMark: CGPoint?
@@ -56,6 +58,8 @@ final class CameraModel {
     /// LUNA.FR 自动对焦期间不响对焦声（参考项目 lfSuppressFocusSoundUntilMs）。
     private var quietFocusUntil = Date.distantPast
     var lutMode = false
+    /// X2D 滤镜卡下方的列表是否展开。点滤镜/LUT 只亮出卡片，再点卡片才展开或收回。
+    var filterListOpen = false
     var toast: Toast?
     var panel: Panel?
     var sheet: Sheet?
@@ -104,6 +108,11 @@ final class CameraModel {
         finder.onHDR = { [weak self] h in Task { @MainActor in self?.scanned(h) } }
         intro = settings.introVersion.isEmpty ? .first : settings.introVersion != AppInfo.version ? .updated : nil
         if isX2D, !settings.x2dBooted { boot = .standby }
+        // 原版拨盘默认 EV。这次对齐后只拉回一次，之后仍尊重用户自己的切换。
+        if !UserDefaults.standard.bool(forKey: "dialFocus.evDefault") {
+            settings.dialFocus = false
+            UserDefaults.standard.set(true, forKey: "dialFocus.evDefault")
+        }
         syncFinder()
     }
 
@@ -122,7 +131,7 @@ final class CameraModel {
         if stops.isEmpty { stops = engine.discover(); stop = stops.first { $0.ratio == 1 } ?? stops.first }
         guard let stop else { say(CameraError.noCamera.localizedDescription); return }
         do { try await engine.start(stop: stop, live: mode == .liveArt); restoreControls() } catch { say(error.localizedDescription) }
-        startPolling(); countRemaining()
+        startPolling(); countRemaining(); restoreThumb()
         if let i = SharedStore.pendingFilter { SharedStore.pendingFilter = nil; selectFilter(i) }
         Task { if case .available(let r) = await UpdateChecker.shared.check(manual: false) { update = r } }
     }
@@ -131,7 +140,7 @@ final class CameraModel {
         poll?.cancel(); poll = nil; motion.stop(); engine.stop()
     }
     /// 参考项目打开设置时会暂停相机。
-    func pauseForSheet(_ on: Bool) { if on { engine.stop() } else if access == .granted, let stop { Task { try? await engine.start(stop: stop, live: mode == .liveArt); restoreControls() } } }
+    func pauseForSheet(_ on: Bool) { if on { engine.stop() } else if intro == nil, access == .granted, let stop { Task { try? await engine.start(stop: stop, live: mode == .liveArt); restoreControls() } } }
     func open(_ url: URL) {
         guard let l = DeepLink.parse(url) else { return }
         if let b = l.body.flatMap(CameraBody.init) { setBody(b) }
@@ -146,7 +155,7 @@ final class CameraModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 let r = engine.readout()
-                if r != readout { readout = r; finder.update { $0.iso = Int(r.iso); $0.seconds = r.seconds } }
+                if r != readout { readout = r; finder.update { $0.iso = Int(r.iso); if r.seconds.isFinite, r.seconds > 0 { $0.seconds = r.seconds } } }
                 if wasFocusing, !r.isFocusing, focusMark != nil, settings.focusSound, Date() >= quietFocusUntil { Sounds.play(.focus, settings, volume: 0.9) }
                 wasFocusing = r.isFocusing
                 let a = (motion.roll * 5).rounded() / 5, b = (motion.pitch * 5).rounded() / 5
@@ -226,7 +235,19 @@ final class CameraModel {
     }
     /// LUNA.FR 待机按钮是否显示（参考项目 syncLunaFrameUi：X2D 开机画面期间隐藏，分析中换成引导界面）。
     var showsLunaIdle: Bool { guide == nil && boot == .off && intro == nil }
-    func replayIntro() { sheet = nil; panel = nil; engine.stop(); intro = .replay }
+    func replayIntro() {
+        sheet = nil; panel = nil; engine.stop(); intro = .replay
+    }
+    func toggleFilters() {
+        if panel == .filters, !lutMode { panel = nil; filterListOpen = false }
+        else { lutMode = false; panel = .filters; filterListOpen = false }
+    }
+    func toggleLUTs() {
+        if panel == .filters, lutMode { panel = nil; filterListOpen = false }
+        else { lutMode = true; panel = .filters; filterListOpen = false }
+    }
+    func toggleFilterList() { guard panel == .filters else { return }; filterListOpen.toggle() }
+    func collapseFilterList() { filterListOpen = false }
     var tilt: Float { motion.roll }
     func powerOn() {
         guard isX2D, boot == .standby else { return }
@@ -379,9 +400,9 @@ final class CameraModel {
             settings.cam.focus = f > 1.001 ? nil : clamp(f, 0, 1)
         }
         else { settings.cam.ev = clamp(((settings.cam.ev * 3).rounded() + Float(steps)) / 3, -3, 3) }
-        Haptics.tick()
+        Haptics.tick(); Sounds.filterTick(settings)
     }
-    func resetDial() { if settings.dialFocus { settings.cam.focus = nil } else { settings.cam.ev = 0 }; Haptics.tick() }
+    func resetDial() { if settings.dialFocus { settings.cam.focus = nil } else { settings.cam.ev = 0 }; Haptics.tick(); Sounds.filterTick(settings) }
 
     // MARK: 快门
 
@@ -392,6 +413,8 @@ final class CameraModel {
         if countdown != nil { cancelTimer(); return }
         if stack != nil || pano.phase == .sweeping { stopEarly = true; stack?.stopping = true; return }
         guard access == .granted, !isCapturing else { return }
+        // 原版胶片冲洗：处理完成前不能拍下一张；快门帘模式可以连拍
+        if settings.captureFx == 0, developing > 0 { say(tr("Đang chụp, thử lại sau giây lát")); return }
         if settings.timer, timerSeconds >= 0.25 { startTimer() } else { Task { await fire() } }
     }
     func cancelTimer() { timerTask?.cancel(); timerTask = nil; countdown = nil; Sounds.stop(.timerRun) }
@@ -434,6 +457,8 @@ final class CameraModel {
             case .pano: try await capturePano()
             default: try await captureFrames(m) }
         } catch { say(error.localizedDescription); if m == .pano { pano = Pano(wanted: pano.wanted) } }
+        // 原版胶片冲洗：取景保持定格，等 LUNA 处理并保存完成后才恢复
+        if settings.captureFx == 0 { await tail?.value }
         stack = nil; finder.update { $0.frozen = false }; isCapturing = false
     }
 
@@ -442,17 +467,19 @@ final class CameraModel {
         let algo = flash || s.cam.isManualExposure ? (m == .normal ? 1 : s.normalAlgorithm) : s.normalAlgorithm
         // HDR 条件与参考项目相同：非快拍、非 RAW、无闪光、非手动曝光
         let hdr = hdrActive && m != .fast && !raw && !flash && !s.cam.isManualExposure && m != .liveArt ? hdrReading : nil
-        var base = 1, kind = DevelopRequest.Kind.device, rawFrames = raw
+        var base = 1, kind0 = DevelopRequest.Kind.single, raw0 = raw
         switch m {
-        case .fast: kind = .fast
-        case .hq, .hqRaw, .up: base = CapturePlan.multiFrames(x2d: isX2D, up: up, raw: raw); kind = up ? (s.upDeviceISP ? .upDevice : .up) : .hq
+        case .fast: kind0 = .fast
+        case .hq, .hqRaw, .up: base = CapturePlan.multiFrames(x2d: isX2D, up: up, raw: raw); kind0 = up ? (s.upDeviceISP ? .upDevice : .up) : .hq
         case .liveArt: break
         default:
-            if algo == 3 { base = CapturePlan.normalFrames(x2d: isX2D, iso: iso); kind = .burst }
-            else if algo == 2, rawAvailable { base = CapturePlan.normalFrames(x2d: isX2D, iso: iso); kind = .burst; rawFrames = true }
-            if hdr != nil { base = CapturePlan.hdrBaseFrames(iso: iso); kind = .hdr; rawFrames = false } }
-        var evs = [Float](repeating: 0, count: base), extra: [Float] = []
-        if let h = hdr { extra = [h.midEV, h.shortEV].filter { $0 < -0.05 }; evs += extra }
+            // iOS 没有 Camera2 Extensions。原版在扩展不可用时提示并改走 LUNA.4I：有 RAW 用 RAW 1×，否则多帧合成。
+            if algo == 3 || ((algo == 0 || algo == 1) && !rawAvailable) { base = CapturePlan.normalFrames(x2d: isX2D, iso: iso); kind0 = .burst }
+            else if rawAvailable, algo == 2 || algo == 0 || algo == 1 { base = CapturePlan.normalFrames(x2d: isX2D, iso: iso); kind0 = .burst; raw0 = true }
+            if hdr != nil { base = CapturePlan.hdrBaseFrames(iso: iso); kind0 = .hdr; raw0 = false } }
+        let kind = kind0, rawFrames = raw0
+        let extra = hdr.map { [$0.midEV, $0.shortEV].filter { $0 < -0.05 } } ?? []
+        var evs = [Float](repeating: 0, count: base); evs += extra
         let shasta = rawFrames && hdrActive && !s.cam.isManualExposure; if shasta { evs.append(-1.8) }
 
         var shots: [CapturedShot] = []
@@ -472,7 +499,7 @@ final class CameraModel {
                 }
             }
         }
-        finder.update { $0.frozen = false }
+        if settings.captureFx == 1 { finder.update { $0.frozen = false } }
         var all = CapturedShot(); all.processed = shots.flatMap(\.processed); all.bayer = shots.flatMap(\.bayer); all.metadata = shots[0].metadata; all.raw = shots[0].raw; all.liveMovie = shots[0].liveMovie
         let role = m == .double ? (doubleBase == nil ? 1 : 2) : 0, second = role == 2 ? doubleBase : nil
         if role == 2 { doubleBase = nil; doubleOverlay = nil }
@@ -582,7 +609,7 @@ final class CameraModel {
                 let d = try await Task.detached(priority: .userInitiated) { try await work(report) }.value
                 if then?(d) ?? true {
                     if let o = last?.basePath { Scratch.remove([o]) }
-                    last = d; publish(d); if let n = d.note { say(n) }
+                    last = d; thumbTick += 1; publish(d); if let n = d.note { say(n) }
                 }
             } catch { say(tr("Lỗi xử lý ảnh: {0}", error.localizedDescription)) }
             finally?(); developing -= 1; countRemaining(); if developing == 0 { started = nil }
@@ -598,6 +625,12 @@ final class CameraModel {
         SharedStore.latest = .init(caption: "\(d.caption.focal)mm · \(d.caption.aperture) · ISO \(d.caption.iso)", body: settings.isX2D ? "X2D II" : "XPAN 65:24"); SharedStore.reload()
     }
     func saveFramed() { guard let d = last, d.basePath != nil else { return }; let s = settings; Task { do { try await Task.detached { [lab] in try await lab.saveFramed(d, settings: s) }.value; say("相框照片已保存") } catch { say(error.localizedDescription) } } }
+    /// 冷启动后从 App Group 的 latest.jpg 恢复缩略图，点开仍能看最近一张。
+    private func restoreThumb() {
+        guard last == nil, let u = SharedStore.latestPhotoURL, let img = UIImage(contentsOfFile: u.path) else { return }
+        let cap = Caption(device: settings.device, body: isX2D ? "X2D II" : "XPAN", facts: ShotFacts(seconds: 0, iso: 0, aperture: 0, focal35: 0, zoom: 1, rotation: 0))
+        last = Developed(image: img, caption: cap, note: nil, date: Date())
+    }
 
     // MARK: LUNA.FR 构图引导
 
@@ -611,12 +644,12 @@ final class CameraModel {
         let off = guideState.offset, r0 = Double(roll), p0 = Double(pitch), f = format, z = zoom, eq = max(12, focal35), tele = stops.last.flatMap { $0.ratio >= 2 ? $0 : nil }
         let portrait = abs(r0) > 45, up = portrait ? (r0 > 0 ? 90 : 270) : 0, tilt = portrait ? r0 - (r0 > 0 ? 90 : -90) : r0
         let top = tele == nil ? min(1.48, max(ratio, stop.ratio * 4)) : max(tele!.ratio * 2.2, ratio), maxZ = tele == nil ? clamp(z * top / ratio, z, 4) : min(z * top / ratio, z * 7.5)
-        let first = isX2D && !skipOrientation && off == 0
+        let first = isX2D && !skipOrientation && off == 0, geminiKey = settings.geminiKey
         guideTask = Task {
             let t0 = Date()
             let (o, l) = await Task.detached(priority: .userInitiated) { () -> (OrientationAdvice?, [FrameAdvice]) in
                 if first { let o = LunaFrame.orientation(b, pitch: p0, uprightCW: up); if o.confidence >= 0.68, o.portrait != portrait { return (o, []) } }
-                return (nil, LunaFrame.analyze(b, format: f, zoom: z, maxZoom: maxZ, focal35: eq, offset: off, roll: tilt, pitch: p0, uprightCW: up, allowRecon: !recon, tele: tele.map { Double($0.focal35) }))
+                return (nil, LunaFrame.analyze(b, format: f, zoom: z, maxZoom: maxZ, focal35: eq, offset: off, roll: tilt, pitch: p0, uprightCW: up, allowRecon: !recon, tele: tele.map { Double($0.focal35) }, geminiKey: geminiKey))
             }.value
             try? await Task.sleep(for: .seconds(max(0, (o == nil ? 0.78 : 0.42) - Date().timeIntervalSince(t0))))
             if Task.isCancelled { return }

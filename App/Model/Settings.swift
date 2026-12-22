@@ -21,8 +21,16 @@ struct CamParams: Codable, Equatable { var ev: Float = 0, seconds: Double?, iso:
     static let whites: [(id: Int, name: String, kelvin: Float)] = [(2, tr("Đèn dây tóc"), 2850), (4, tr("Huỳnh quang ấm"), 3500), (3, tr("Huỳnh quang"), 4200), (5, tr("Nắng"), 5500), (6, tr("Trời mây"), 6500), (8, tr("Bóng râm"), 7500)]
     var isManualExposure: Bool { seconds != nil || iso != nil } }
 
-struct Preset: Codable, Identifiable, Equatable { var id = UUID().uuidString, name: String, look: LookState, cam: CamParams }
-struct LUTEntry: Codable, Identifiable, Equatable { var id = UUID().uuidString, name: String }
+struct Preset: Codable, Identifiable, Equatable {
+    var id = UUID().uuidString, name: String, look: LookState, cam: CamParams
+    init(id: String = UUID().uuidString, name: String, look: LookState, cam: CamParams) {
+        self.id = id; self.name = name; self.look = look; self.cam = cam
+    }
+}
+struct LUTEntry: Codable, Identifiable, Equatable {
+    var id = UUID().uuidString, name: String
+    init(id: String = UUID().uuidString, name: String) { self.id = id; self.name = name }
+}
 
 /// 全部设置，默认值与参考项目 Prefs 相同。
 struct Settings: Codable, Equatable {
@@ -38,6 +46,8 @@ struct Settings: Codable, Equatable {
     var x2dBooted = false, introVersion = "", seenFrames = false, seenVivoFilm = false
     /// 看过音量键提示弹窗的版本（参考项目 Prefs.lunaFrVolHintSeen）。
     var lunaFrVolHintSeen = ""
+    /// LUNA.FRAME 可选 Gemini 密钥。留空则只用本地离线分析，与原版相同。
+    var geminiKey = ""
 
     var format: FrameFormat { body == .xpan ? .pano65x24 : wide169 ? .cine16x9 : .classic4x3 }
     var isX2D: Bool { body == .x2d }

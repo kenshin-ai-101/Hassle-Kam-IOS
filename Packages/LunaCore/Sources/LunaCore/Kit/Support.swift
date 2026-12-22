@@ -21,7 +21,8 @@ public struct CropRect: Equatable, Sendable { public var x, y, width, height: In
     } }
 
 public enum LensMath {
-    public static func equivalentFocal(horizontalFOVDegrees fov: Double) -> Double { let t = tan(fov * .pi / 360); return t > 0 ? 43.27 / 2 / (t * 1.25) : 0 }
+    /// 原版用 35mm 画幅宽度换算：半宽 18mm / tan(水平视角一半)。主摄大约落在 24mm。
+    public static func equivalentFocal(horizontalFOVDegrees fov: Double) -> Double { let t = tan(fov * .pi / 360); return t > 0 ? 18.0 / t : 0 }
     public static func displayRatio(fov: Double, wideFOV: Double) -> Double {
         let raw = tan(wideFOV * .pi / 360) / tan(fov * .pi / 360)
         for nice in [0.5, 1, 2, 2.5, 3, 4, 5, 8] where abs(raw - nice) / nice < 0.12 { return nice }

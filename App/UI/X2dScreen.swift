@@ -37,13 +37,18 @@ struct X2dScreen: View {
             if model.settings.wide169 { VStack { Color.black.frame(height: (vf.height - inner.height) / 2); Spacer(); Color.black.frame(height: (vf.height - inner.height) / 2) }.frame(vf).allowsHitTesting(false) }
             X2dHud().frame(inner).allowsHitTesting(false)
             if model.boot != .off { BootScreen().frame(vf) }
+            let padW = max(inner.width * 0.34, 128), padH = padW * 0.8
+            // 原版 Il1：取景框右下角
+            let pad = CGRect(x: inner.maxX - 7 - padW, y: inner.maxY - 7 - padH, width: padW, height: padH)
+            let list = CGRect(x: card.minX, y: card.maxY + 6 * s, width: card.width, height: max(80, py(438) - card.maxY - 6 * s))
+            X2dFilterChrome(card: card, pad: pad, colors: c).frame(width: w, height: h)
 
             // 机身左侧：设置、闪光灯、HDR
             SideKey(symbol: "gearshape.fill", colors: c) { model.sheet = .settings }.frame(CGRect(cx: px(42), cy: py(91), w: hit, h: 78 * s))
             SideKey(symbol: ["bolt.slash.fill", "bolt.fill", "bolt.circle.fill"][model.settings.flash], colors: c, tint: model.settings.flash > 0 ? Theme.orange : nil) { model.cycleFlash() }.frame(CGRect(cx: px(42), cy: py(157), w: hit, h: max(30 * s, 30)))
             HDRButton(x2d: true).frame(CGRect(cx: px(42), cy: py(363), w: hit, h: 78 * s))
             // 屏幕右侧四个键
-            X2dKey(colors: c, active: model.panel == .filters) { Image(systemName: "camera.filters") } action: { model.panel = model.panel == .filters ? nil : .filters }.frame(CGRect(cx: kx, cy: py(89.5), w: keyW, h: kh))
+            X2dKey(colors: c, active: model.panel == .filters && !model.lutMode) { Image(systemName: "camera.filters") } action: { model.toggleFilters() }.frame(CGRect(cx: kx, cy: py(89.5), w: keyW, h: kh))
             X2dKey(colors: c, active: model.panel == .edit) { Image(systemName: "slider.horizontal.3") } action: { model.panel = model.panel == .edit ? nil : .edit }.frame(CGRect(cx: kx, cy: py(181.5), w: keyW, h: kh))
             Thumb(round: false).frame(CGRect(cx: kx, cy: py(273) - 8, w: keyW - 7, h: keyW - 7))
             X2dKey(colors: c, active: false) { Text("X2D II").font(.ui(size: 9, weight: .heavy)).fixedSize().rotationEffect(.degrees(-90)) } action: { model.sheet = .capture }.frame(CGRect(cx: kx, cy: py(364.5), w: keyW, h: kh))
@@ -55,13 +60,20 @@ struct X2dScreen: View {
             ModeButton(colors: c).frame(CGRect(cx: px(gripMid + 110) - 62 * s, cy: py(117) + max(28 * s, 26) / 2, w: 124 * s, h: max(28 * s, 26)))
             let n = CGFloat(max(1, model.stops.count)), top = py(90) + lutD / 2 + 14 * s, bot = max(grip.maxY - 18 * s, top + 72 * s)
             let sc = min(40 * s / 33, max(0.55, (bot - top - 12) / (n * 33 + (n - 1) * 9))), ph = n * 33 * sc + (n - 1) * 9 * sc + 12 * sc
-            LensPicker(scale: sc).frame(CGRect(cx: px(707.5), cy: n >= 4 ? (top + bot) / 2 : clamp(py(244), top + ph / 2, max(bot - ph / 2, top + ph / 2)), w: 45 * sc, h: ph))
+            LensPicker(scale: sc, millimeters: true).frame(CGRect(cx: px(707.5), cy: n >= 4 ? (top + bot) / 2 : clamp(py(244), top + ph / 2, max(bot - ph / 2, top + ph / 2)), w: 45 * sc, h: ph))
             DialSwitch().frame(CGRect(cx: px(823.5 + extra), cy: py(275), w: max(38 * s, 30), h: max(38 * s, 30)))
             if model.boot == .standby { PowerBeacon().frame(CGRect(cx: shC.x, cy: shC.y, w: shSz * 2.08, h: shSz * 2.08)) }
             if model.settings.timer { TimerLever(hub: shSz * 0.92 * 0.30).position(shC) }
             ShutterButton(x2d: true).frame(CGRect(cx: shC.x, cy: shC.y, w: shSz * 0.92, h: shSz * 0.92))
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in model.powerOn() })
-            FilterCard(colors: c).frame(card)
+            // 下拉列表画在快门之后，避免被快门圆盘挡住
+            if model.panel == .filters, model.filterListOpen {
+                FilterPanel(showsPad: false)
+                    .frame(width: list.width, height: list.height)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: 0xF2161618)).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.18))))
+                    .position(x: list.midX, y: list.midY)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
             NightBadge().frame(CGRect(cx: vf.midX, cy: vf.minY + 28, w: 78, h: 32))
             if model.showModes { Color.black.opacity(0.001).onTapGesture { model.showModes = false }; ModePopup(colors: c).position(x: px(gripMid + 110) - 62 * s, y: py(117) + max(28 * s, 26) + 8 + CGFloat(model.modeList.count) * 17 + 10) }
             if model.showStops { Color.black.opacity(0.001).onTapGesture { withAnimation { model.showStops = false } }; StarPopup(green: model.settings.x2dGreen).position(x: grip.midX, y: grip.midY) }
@@ -76,8 +88,9 @@ struct X2dHud: View {
         let r = model.readout, s = model.settings, lit = s.hdr == 1 || (s.hdr == 0 && model.hdrActive), mf = s.cam.focus != nil
         VStack {
             HStack(alignment: .top) {
-                Text("HDR").font(.ui(size: 10, weight: .heavy)).foregroundStyle(lit ? Color(hex: 0xFFC15E) : .white.opacity(0.66)).padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(lit ? Color(hex: 0x52FF9424) : .black.opacity(0.48))).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(lit ? Color(hex: 0xEEFFA438) : .white.opacity(0.4)))
+                Text("HDR").font(.ui(size: 10, weight: .heavy)).foregroundStyle(lit ? Color(hex: 0xFFC15E) : .white.opacity(s.hdr == 2 ? 0.7 : 0.66)).padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(lit ? Color(hex: 0x52FF9424) : .black.opacity(0.48))).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(lit ? Color(hex: 0xEEFFA438) : (s.hdr == 2 ? Color(hex: 0xFFFF5A4A) : .white.opacity(0.4))))
+                    .overlay { if s.hdr == 2 { HDROffSlash(x2d: true) } }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 3) {
                     Text("ISO \(r.iso > 0 ? String(Int(r.iso)) : "--")")
@@ -189,7 +202,7 @@ struct FilterCard: View {
     var colors: Theme.X2D
     var body: some View {
         let sw = Filters.swatch(model.settings.look)
-        Button { model.lutMode = model.settings.look.lutID != nil; model.panel = model.panel == .filters ? nil : .filters } label: {
+        Button { model.toggleFilterList() } label: {
             HStack(spacing: 8) {
                 ZStack { ForEach(sw.indices, id: \.self) { i in Circle().fill(Color(.sRGB, red: sw[i].0, green: sw[i].1, blue: sw[i].2)).frame(width: 14, height: 14).offset(x: CGFloat(i) * 8 - 4) } }.frame(width: 24)
                 VStack(alignment: .leading, spacing: 1) { Text(model.filterName).font(.ui(size: 12, weight: .bold)).lineLimit(1); Text(model.lutName != nil ? "LUT" : model.settings.presetID != nil ? T("Của tôi") : Filters.caption(model.settings.look.filter)).font(.ui(size: 9.5)).opacity(0.6).lineLimit(1) }

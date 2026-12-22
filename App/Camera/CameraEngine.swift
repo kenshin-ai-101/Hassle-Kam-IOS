@@ -71,6 +71,10 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             if d === wide, d.formats.contains(where: { $0.secondaryNativeResolutionZoomFactors.contains(2) }) {
                 stops.append(ZoomStop(deviceID: d.uniqueID, factor: 2, ratio: r * 2, focal35: Int((eq * 2).rounded())))
             }
+            // 原版在主摄变焦上限足够时再给一档 5×，等效焦距约为主摄的 5 倍
+            if d === wide, d.maxAvailableVideoZoomFactor >= 5, !stops.contains(where: { abs($0.ratio - r * 5) < 0.2 }) {
+                stops.append(ZoomStop(deviceID: d.uniqueID, factor: 5, ratio: r * 5, focal35: Int((eq * 5).rounded())))
+            }
         }
         return stops.sorted { $0.ratio < $1.ratio }
     }
@@ -255,7 +259,8 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     func readout() -> Readout {
         guard let d = input?.device else { return Readout() }
-        return Readout(seconds: d.exposureDuration.seconds, iso: d.iso, aperture: d.lensAperture, lensPosition: d.lensPosition,
+        let sec = d.exposureDuration.seconds
+        return Readout(seconds: sec.isFinite && sec > 0 ? sec : 0, iso: d.iso, aperture: d.lensAperture, lensPosition: d.lensPosition,
                        offset: d.exposureTargetOffset, isFocusing: d.isAdjustingFocus)
     }
     func exposureLimits() -> ExposureLimits {

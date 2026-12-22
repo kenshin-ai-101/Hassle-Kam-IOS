@@ -89,9 +89,9 @@ struct LUTKey: View {
     var round: Bool
     var body: some View {
         let on = model.settings.look.lutID != nil
-        Button { model.lutMode = true; model.panel = .filters } label: {
-            Text("LUT").font(.ui(size: 12, weight: .heavy)).foregroundStyle(on ? Theme.orange : .white.opacity(0.85)).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: round ? 100 : 10).fill(Color(hex: 0x141416))).overlay(RoundedRectangle(cornerRadius: round ? 100 : 10).strokeBorder(on ? Theme.orange.opacity(0.7) : .white.opacity(0.2)))
+        Button { model.toggleLUTs() } label: {
+            Text("LUT").font(.ui(size: 12, weight: .heavy)).foregroundStyle(on || (model.panel == .filters && model.lutMode) ? Theme.orange : .white.opacity(0.85)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: round ? 100 : 10).fill(Color(hex: 0x141416))).overlay(RoundedRectangle(cornerRadius: round ? 100 : 10).strokeBorder(on || (model.panel == .filters && model.lutMode) ? Theme.orange.opacity(0.7) : .white.opacity(0.2)))
         }.pressable()
     }
 }
@@ -101,7 +101,7 @@ struct FilterKey: View {
     @Environment(CameraModel.self) private var model
     var light: Bool, classic: Bool
     var body: some View {
-        Button { model.lutMode = model.settings.look.lutID != nil; model.panel = model.panel == .filters ? nil : .filters } label: {
+        Button { if model.settings.look.lutID != nil { model.toggleLUTs() } else { model.toggleFilters() } } label: {
             VStack(spacing: 1) {
                 if classic { Text(model.filterName).font(.system(size: 10.5, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6) } else { Image(systemName: "camera.filters").font(.system(size: 17)) }
                 if classic { Text(model.lutName != nil ? "LUT" : Filters.caption(model.settings.look.filter)).font(.ui(size: 8.5)).opacity(0.65).lineLimit(1) }

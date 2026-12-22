@@ -201,10 +201,37 @@ struct SnowLayer: View {
                 Canvas { c, size in
                     for f in snow.flakes {
                         let r = CGFloat(f.size)
-                        if f.crystal >= 0 { c.drawLayer { l in l.translateBy(x: CGFloat(f.x), y: CGFloat(f.y)); l.rotate(by: .degrees(Double(f.rotation)))
-                            var p = Path(); for k in 0..<6 { let a = CGFloat(k) * .pi / 3; p.move(to: .zero); p.addLine(to: CGPoint(x: cos(a) * r, y: sin(a) * r)) }
-                            l.stroke(p, with: .color(.white.opacity(Double(f.alpha))), lineWidth: max(0.8, r * 0.14)) } }
-                        else { c.fill(Path(ellipseIn: CGRect(x: CGFloat(f.x) - r, y: CGFloat(f.y) - r, width: 2 * r, height: 2 * r)), with: .color(.white.opacity(Double(f.alpha)))) }
+                        if f.crystal >= 0 { c.drawLayer { l in
+                            l.translateBy(x: CGFloat(f.x), y: CGFloat(f.y)); l.rotate(by: .degrees(Double(f.rotation)))
+                            // 原版 NoelSnowOverlayView：三款六角晶体，主干 + 侧枝，中心圆点，外圈柔光
+                            l.fill(Path(ellipseIn: CGRect(x: -r * 1.15, y: -r * 1.15, width: r * 2.3, height: r * 2.3)), with: .radialGradient(Gradient(colors: [.white.opacity(Double(f.alpha) * 0.55), .white.opacity(0)]), center: .zero, startRadius: 0, endRadius: r * 1.15))
+                            var p = Path()
+                            for k in 0..<6 {
+                                let a = CGFloat(k) * .pi / 3
+                                p.move(to: .zero); p.addLine(to: CGPoint(x: cos(a) * r, y: sin(a) * r))
+                                let mid = r * 0.52, branch = r * (f.crystal == 1 ? 0.34 : 0.28)
+                                let bx = cos(a) * mid, by = sin(a) * mid
+                                for s: CGFloat in [-1, 1] {
+                                    let ba = a + s * 0.98
+                                    p.move(to: CGPoint(x: bx, y: by)); p.addLine(to: CGPoint(x: bx + cos(ba) * branch, y: by + sin(ba) * branch))
+                                }
+                                if f.crystal != 2 {
+                                    let tip = r * 0.78, twig = r * 0.18
+                                    let tx = cos(a) * tip, ty = sin(a) * tip
+                                    for s: CGFloat in [-1, 1] {
+                                        let ta = a + s * .pi / 3
+                                        p.move(to: CGPoint(x: tx, y: ty)); p.addLine(to: CGPoint(x: tx + cos(ta) * twig, y: ty + sin(ta) * twig))
+                                    }
+                                }
+                            }
+                            l.stroke(p, with: .color(.white.opacity(Double(f.alpha))), style: StrokeStyle(lineWidth: max(1.1, r * (f.crystal == 0 ? 0.13 : 0.11)), lineCap: .round))
+                            l.fill(Path(ellipseIn: CGRect(x: -r * 0.13, y: -r * 0.13, width: r * 0.26, height: r * 0.26)), with: .color(.white.opacity(Double(f.alpha))))
+                        } }
+                        else {
+                            let glow = r * 1.8
+                            c.fill(Path(ellipseIn: CGRect(x: CGFloat(f.x) - glow, y: CGFloat(f.y) - glow, width: glow * 2, height: glow * 2)), with: .radialGradient(Gradient(colors: [.white.opacity(Double(f.alpha) * 0.35), .clear]), center: CGPoint(x: CGFloat(f.x), y: CGFloat(f.y)), startRadius: 0, endRadius: glow))
+                            c.fill(Path(ellipseIn: CGRect(x: CGFloat(f.x) - r, y: CGFloat(f.y) - r, width: 2 * r, height: 2 * r)), with: .color(.white.opacity(Double(f.alpha))))
+                        }
                     }
                     for (h, a) in [(snow.back, 0.55), (snow.bank, 0.95)] {
                         var p = Path(); p.move(to: CGPoint(x: 0, y: size.height))

@@ -10,13 +10,11 @@ struct FilterPanel: View {
     enum Naming: Identifiable { case save, renamePreset(Preset), renameLUT(LUTEntry); var id: String { switch self { case .save: return "s"; case .renamePreset(let p): return p.id; case .renameLUT(let l): return l.id } } }
     @State private var name = ""
 
+    /// X2D 列表只放滤镜名；调色板单独浮在取景框角落。XPAN 仍把调色板放在抽屉底部。
+    var showsPad = true
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                tab(T("CÓ SẴN"), !model.lutMode) { model.lutMode = false }
-                tab("LUT", model.lutMode) { model.lutMode = true }
-            }
             ScrollViewReader { sv in
                 ScrollView(showsIndicators: false) {
                     LazyVStack(alignment: .leading, spacing: 4) {
@@ -42,10 +40,12 @@ struct FilterPanel: View {
                     }
                 }.onAppear { sv.scrollTo(model.settings.look.filter, anchor: .center) }
             }
-            PalettePad(tone: $model.settings.look.tone, color: $model.settings.look.color).frame(height: 104)
-            HStack(spacing: 6) {
-                Slider(value: Binding(get: { Double(model.settings.look.strength) }, set: { model.settings.look.strength = Int($0.rounded()) }), in: 0...100).tint(Theme.orange)
-                Text("\(model.settings.look.strength)").font(.ui(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white).frame(width: 26)
+            if showsPad {
+                PalettePad(tone: $model.settings.look.tone, color: $model.settings.look.color).frame(height: 104)
+                HStack(spacing: 6) {
+                    Slider(value: Binding(get: { Double(model.settings.look.strength) }, set: { model.settings.look.strength = Int($0.rounded()) }), in: 0...100).tint(Theme.orange)
+                    Text("\(model.settings.look.strength)").font(.ui(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white).frame(width: 26)
+                }
             }
         }
         .padding(10)
@@ -61,9 +61,6 @@ struct FilterPanel: View {
             }
             Button(T("Huỷ"), role: .cancel) {}
         }
-    }
-    private func tab(_ t: String, _ on: Bool, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) { Text(t).font(.ui(size: 11, weight: .bold)).foregroundStyle(on ? .white : .white.opacity(0.55)).frame(maxWidth: .infinity).frame(height: 26).background(Capsule().fill(on ? Theme.orange : .white.opacity(0.08))) }
     }
     private func header(_ t: String) -> some View { Text(t).font(.ui(size: 9.5, weight: .heavy)).tracking(1).foregroundStyle(.white.opacity(0.45)).padding(.top, 8).padding(.leading, 4) }
     private func row(_ n: String, _ c: String, _ sel: Bool, new: Bool = false, look: LookState? = nil, _ a: @escaping () -> Void) -> some View {
@@ -86,19 +83,24 @@ struct PalettePad: View {
     @Binding var color: Int
     var body: some View {
         GeometryReader { g in
-            let w = g.size.width, h = g.size.height, x = (CGFloat(color) / 100 + 1) / 2 * w, y = (1 - CGFloat(tone) / 100) / 2 * h
+            let w = g.size.width, h = g.size.height, knob: CGFloat = 7
+            let x = knob + (CGFloat(color) / 100 + 1) / 2 * max(1, w - knob * 2)
+            let y = knob + (1 - CGFloat(tone) / 100) / 2 * max(1, h - knob * 2)
             ZStack {
                 RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06))
                 ForEach(0..<5) { r in ForEach(0..<7) { c in Circle().fill(.white.opacity(r == 2 && c == 3 ? 0.6 : 0.22)).frame(width: 3, height: 3).position(x: w * CGFloat(c + 1) / 8, y: h * CGFloat(r + 1) / 6) } }
                 Text(T("Sáng")).position(x: w / 2, y: 8); Text(T("Tối")).position(x: w / 2, y: h - 8)
                 Text(T("Nhạt")).position(x: 16, y: h / 2 - 9); Text(T("Đậm")).position(x: w - 16, y: h / 2 - 9)
-                Circle().fill(Theme.orange).frame(width: 14, height: 14).overlay(Circle().strokeBorder(.white, lineWidth: 2)).position(x: x, y: y)
+                Circle().fill(Theme.orange).frame(width: knob * 2, height: knob * 2).overlay(Circle().strokeBorder(.white, lineWidth: 2)).position(x: x, y: y)
                 Text("Palette").font(.ui(size: 8, weight: .bold)).opacity(0.4).position(x: w - 22, y: h - 8)
             }
             .font(.ui(size: 8.5, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                let c = Int((clamp(v.location.x / w, 0, 1) * 2 - 1) * 100), t = Int((1 - clamp(v.location.y / h, 0, 1) * 2) * 100)
+                let nx = clamp((v.location.x - knob) / max(1, w - knob * 2), 0, 1)
+                let ny = clamp((v.location.y - knob) / max(1, h - knob * 2), 0, 1)
+                let c = Int((nx * 2 - 1) * 100), t = Int((1 - ny * 2) * 100)
                 let c2 = abs(c) < 6 ? 0 : c, t2 = abs(t) < 6 ? 0 : t
                 if (c2 == 0) != (color == 0) || (t2 == 0) != (tone == 0) { Haptics.tick() }
                 color = c2; tone = t2
@@ -153,7 +155,7 @@ struct PanelHost: View {
     @Environment(CameraModel.self) private var model
     var height: CGFloat
     var body: some View {
-        if let p = model.panel {
+        if let p = model.panel, !(model.isX2D && p == .filters) {
             HStack(spacing: 0) {
                 Color.black.opacity(0.001).onTapGesture { model.panel = nil }
                 Group {
@@ -167,6 +169,26 @@ struct PanelHost: View {
                 .padding(.vertical, 10).padding(.trailing, 6)
             }
             .transition(.move(edge: .trailing).combined(with: .opacity))
+        }
+    }
+}
+
+/// X2D 滤镜：点滤镜键或 LUT 键后，滤镜卡出现在手柄上，列表从卡片下方展开，亮暗/深浅浮在取景框角落。
+struct X2dFilterChrome: View {
+    @Environment(CameraModel.self) private var model
+    var card: CGRect, pad: CGRect, colors: Theme.X2D
+    var body: some View {
+        @Bindable var model = model
+        if model.panel == .filters {
+            // 坐标按整屏计算；空白处不拦截点击，快门和其他按键仍可使用
+            ZStack(alignment: .topLeading) {
+            FilterCard(colors: colors).frame(card)
+            PalettePad(tone: $model.settings.look.tone, color: $model.settings.look.color)
+                .frame(width: pad.width, height: pad.height)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0xE6161618)))
+                .position(x: pad.midX, y: pad.midY)
+                .transition(.scale(scale: 0.86).combined(with: .opacity))
+            }
         }
     }
 }

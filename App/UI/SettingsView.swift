@@ -1,78 +1,137 @@
 import LunaCore
 import SwiftUI
+import UIKit
 
-/// 设置页。分区和条目次序与参考项目 SettingsPanel 相同；没有对应能力的条目在说明文档里列出。
+/// [INPUT]: 依赖 CameraModel 的设置、镜头列表与更新检查，依赖 IconPicker 的图标名单
+/// [OUTPUT]: 对外提供设置页、算法说明页、应用图标选择
+/// [POS]: App/UI 的设置入口，条目次序与中文版 SettingsPanel 对齐
+/// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 struct SettingsView: View {
     @Environment(CameraModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var algo = false
     @State private var lens = false
     @State private var checking = false
+    @State private var frameKey = false
+    @State private var draftKey = ""
+    @State private var icon = UIApplication.shared.alternateIconName
     var body: some View {
         @Bindable var model = model
         NavigationStack {
             List {
                 Section {
-                    VStack(alignment: .leading, spacing: 4) { Text(T("Camera tạm dừng khi mở cài đặt để tiết kiệm pin")).font(.footnote).foregroundStyle(.secondary) }
-                    row("cpu", T("Thuật toán xử lý hình ảnh LUNA. 4I - LUNA AI"), T("Tùy chỉnh thuật toán ảnh thường, LUNA AI HDR và xem cách xử lý ảnh")) { algo = true }
+                    Text("打开设置时相机会暂停，以节省电量").font(.footnote).foregroundStyle(.secondary)
+                    row("cpu", "LUNA.4I - LUNA AI 图像处理算法", "自定义普通照片算法、LUNA AI HDR，并查看图像处理方式") { algo = true }
                 }
                 Section {
-                    row("sparkles", T("Có gì mới"), T("Xem lại các thay đổi của phiên bản {0}", AppInfo.reference)) { model.sheet = .news }
-                    row("globe", T("Kiểm tra cập nhật"), T("Kiểm tra bản phát hành mới nhất từ GitHub")) {
+                    row("sparkles", "更新内容", "查看 \(AppInfo.reference) 版的更新内容") { model.sheet = .news }
+                    row("globe", "检查更新", "从 GitHub 检查最新版本") {
                         guard !checking else { return }; checking = true
                         Task { let r = await UpdateChecker.shared.check(manual: true); checking = false
                             switch r { case .available(let x): model.update = x; dismiss(); case .current: model.say("已是最新版本"); case .unconfigured: model.say("未设置更新源（AppLinks.json）"); default: model.say("检查失败，请稍后再试") } }
                     }
-                    NavigationLink { IconPicker() } label: { label("app.badge", T("Biểu tượng ứng dụng"), "选择主屏幕图标（离开应用时自动更新）") }
-                    row("person.3", T("Tham gia nhóm"), T("Cộng đồng chính thức")) { model.sheet = .community }
+                    iconBlock
+                    row("person.3", "加入群组", "官方社区") { model.sheet = .community }
                 }
-                Section(T("CHỤP & LƯU ẢNH")) {
-                    toggle("r.square", T("Lưu thêm file RAW (DNG)"), T("Chỉ hoạt động nếu ống kính hỗ trợ RAW. Tốn thêm dung lượng."), $model.settings.saveRAW)
-                    toggle("square.grid.4x3.fill", T("UP: máy xử lí ảnh"), T("Chỉ áp dụng ở chế độ UP. Bật: ghép các khung đã qua khử nhiễu/làm nét của máy (làm nét sau ghép nhẹ hơn). Tắt: ghép khung thô, app tự xử lí."), $model.settings.upDeviceISP)
-                    toggle("moon", T("Thiếu sáng: máy xử lí (chế độ đêm của máy)"), T("Bật: chụp thiếu sáng bằng chế độ đêm / AI của chính máy (màu và độ sạch giống app camera gốc) nếu hãng máy cho app ngoài dùng; chỉ ra 1 ảnh, bỏ qua ghép LUNA. Máy không hỗ trợ thì tự dùng LUNA Night."), $model.settings.nightDevice)
-                    toggle("l.square", T("Logo LUNA trên ảnh HQ"), T("In chữ LUNA ở góc trên-trái ảnh chất lượng cao, nằm trong ảnh với mọi kiểu khung."), $model.settings.hqLogo)
-                    toggle("photo", T("Giữ ảnh gốc full-frame"), T("Lưu thêm bản không cắt 65:24, không áp bộ lọc."), $model.settings.keepOriginal)
+                Section("拍摄与保存") {
+                    toggle("r.square", "额外保存 RAW（DNG）文件", "仅当镜头支持 RAW 时可用，会额外占用空间。", $model.settings.saveRAW)
+                    toggle("square.grid.4x3.fill", "UP：由手机处理图像", "仅在 UP 模式下生效。开启：合成手机已降噪 / 锐化过的帧（合成后再锐化更轻）。关闭：合成原始帧，由 App 自行处理。", $model.settings.upDeviceISP)
+                    toggle("moon", "弱光：由手机处理（系统夜景模式）", "开启：用手机自带的夜景 / AI 模式拍摄弱光照片（色彩和纯净度接近系统相机），前提是手机厂商允许第三方 App 调用；只输出 1 张，跳过 LUNA 合成。手机不支持时自动改用 LUNA Night。", $model.settings.nightDevice)
+                    toggle("l.square", "HQ 照片上的 LUNA 标志", "在高质量照片左上角印上 LUNA 字样，无论用哪种边框都留在画面内。", $model.settings.hqLogo)
+                    toggle("photo", "保留全画幅原图", "额外保存一份未裁切 65:24、未套滤镜的版本。", $model.settings.keepOriginal)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(T("Ảnh tự lưu sau khi chụp")).font(.subheadline.weight(.semibold))
-                        HStack(spacing: 10) { saved(false, T("Ảnh không khung"), T("Chỉ ảnh đã cắt 65:24, sạch, không chữ.")); saved(true, T("Ảnh có khung"), T("Viền trắng kèm watermark thông số máy.")) }
+                        Text("拍摄后自动保存").font(.subheadline.weight(.semibold))
+                        Text("选择一种样式，点图片即可切换").font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            saved(false, "无边框照片", "仅保存裁切为 65:24 的干净照片，无文字。")
+                            saved(true, "带相框照片", "白边 + 机型参数水印。")
+                        }
                     }.padding(.vertical, 4)
                 }
-                Section(T("ĐIỀU KHIỂN & ÂM THANH")) {
-                    toggle("speaker.plus", T("Phím âm lượng để chụp"), T("Nhấn tăng hoặc giảm âm lượng như nút chụp thật."), $model.settings.volumeShutter)
-                    toggle("camera.shutter.button", T("Âm thanh màn trập cổ điển"), T("Phát tiếng “tách” khi chụp."), $model.settings.sound)
-                    toggle("dot.radiowaves.right", T("Tiếng “tách” khi lấy nét xong"), T("Âm thanh khoá nét như máy ảnh cơ."), $model.settings.focusSound)
-                    toggle("bell.slash", T("Im lặng theo chế độ máy"), T("Tắt mọi âm thanh khi điện thoại ở chế độ im lặng hoặc rung."), $model.settings.respectSilent)
+                Section("操控与音效") {
+                    toggle("speaker.plus", "音量键快门", "音量加/减键可当实体快门用。", $model.settings.volumeShutter)
+                    toggle("camera.shutter.button", "经典快门帘音", "拍摄时发出“咔嚓”声。", $model.settings.sound)
+                    toggle("dot.radiowaves.right", "对焦完成时的“嘀嗒”声", "像胶片机一样的对焦锁定声。", $model.settings.focusSound)
+                    toggle("bell.slash", "跟随手机静音模式", "手机处于静音或振动模式时关闭所有音效。", $model.settings.respectSilent)
+                    toggle("grid", "构图网格", "九宫格辅助线，打开后显示在取景框上。", $model.settings.grid)
                 }
-                Section(T("KHUNG ẢNH")) {
+                Section("相框") {
                     VStack(alignment: .leading, spacing: 4) {
-                        label("iphone", T("Tên máy trên khung ảnh"), T("Hiện ở dòng thông số của ảnh có khung. Để trống sẽ dùng tên mặc định."))
+                        label("iphone", "相框上的机型名", "显示在带边框照片的参数行。留空则使用默认名称。")
                         TextField(DeviceInfo.name, text: $model.settings.deviceName).textFieldStyle(.roundedBorder)
                     }
                 }
                 Section("X2D II (4:3)") {
-                    toggle("dial.medium", T("Bánh xe trên tay cầm: lấy nét tay"), T("Chỉ có ở giao diện 4:3 (menu nút XPAN ▸ 4:3). Bật: vuốt bánh xe sang phải / trái để lấy nét tay (vuốt sang trái hết cỡ để về tự động lấy nét). Tắt: vuốt bánh xe để chỉnh EV (phải = sáng hơn)."), $model.settings.dialFocus)
-                    toggle("paintpalette", T("Màu thân máy: xanh rêu"), T("Phiên bản màu xanh rêu của giao diện X2D II (thân, khối màn hình, phím, nút tiêu cự, tay cầm). Tắt: đen xám như mặc định. Áp dụng khi đóng Cài đặt."), $model.settings.x2dGreen)
-                    row("arrow.counterclockwise", T("Khởi động lại X2D"), T("Đặt lại nút nguồn & màn hình khởi động X2D II để kiểm tra lại.")) { model.resetBoot() }
+                    toggle("dial.medium", "手柄拨轮：手动对焦", "仅 4:3 界面可用（XPAN 按钮菜单 ▸ 4:3）。开启：左右滑动拨轮手动对焦（滑到最左回到自动对焦）。关闭：滑动拨轮调节 EV（右滑更亮）。", $model.settings.dialFocus)
+                    toggle("paintpalette", "机身颜色：苔绿", "X2D II 界面的苔绿配色（机身、屏幕模块、按键、焦距按钮、手柄）。关闭：默认的黑灰色。关闭设置后生效。", $model.settings.x2dGreen)
+                    row("arrow.counterclockwise", "重启 X2D", "重置 X2D II 电源键与启动动画，方便重新预览测试。") { model.resetBoot() }
                 }
-                Section(T("HIỆU ỨNG CHUYỂN CẢNH")) {
+                Section("转场效果") {
                     VStack(alignment: .leading, spacing: 8) {
-                        label("rectangle.2.swap", T("Hiệu ứng chuyển cảnh"), T("Kiểu hiệu ứng khi đổi ống kính (góc rộng / 1× / tele)."))
-                        Picker("", selection: $model.settings.transition) { Text("Zoom blur").tag(0); Text(T("Đóng màn chập")).tag(1) }.pickerStyle(.segmented)
+                        label("rectangle.2.swap", "转场效果", "切换镜头（广角 / 1× / 长焦）时的转场样式。")
+                        Picker("", selection: $model.settings.transition) { Text("变焦模糊").tag(0); Text("关闭快门帘").tag(1) }.pickerStyle(.segmented)
                     }
                 }
-                Section(T("THIẾT BỊ")) {
-                    Button { withAnimation { lens.toggle() } } label: { HStack { label("camera.metering.center.weighted", T("Thông tin ống kính"), T("Chạm để xem thông số các camera sau của máy.")); Text(lens ? "▴" : "▾") } }.foregroundStyle(.primary)
+                Section("LUNA. FRAME") {
+                    Button {
+                        draftKey = model.settings.geminiKey
+                        frameKey = true
+                    } label: {
+                        HStack {
+                            label("sparkle.magnifyingglass", "LUNA. FRAME AI 密钥（可选）", model.settings.geminiKey.isEmpty ? "留空则完全使用本地离线 AI；填写 Gemini API Key 可额外启用云端语义分析。" : "已填写密钥 · 本地离线分析仍会同时使用")
+                            Spacer()
+                            Text(model.settings.geminiKey.isEmpty ? "›" : "✓").font(.title3.weight(.bold)).foregroundStyle(model.settings.geminiKey.isEmpty ? Color.secondary : Theme.orange)
+                        }
+                    }.foregroundStyle(.primary)
+                }
+                Section("设备") {
+                    Button { withAnimation { lens.toggle() } } label: { HStack { label("camera.metering.center.weighted", "镜头信息", "点按可查看手机各后置摄像头的参数。"); Text(lens ? "▴" : "▾") } }.foregroundStyle(.primary)
                     if lens { Text(model.stops.map { "\($0.label)×  ·  \($0.focal35) mm" + ($0.factor > 1 ? "  (×\(LensMath.label(Double($0.factor))) 裁切)" : "") }.joined(separator: "\n") + "\nRAW: " + (model.engine.supportsRAW ? "✓" : "—")).font(.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary) }
-                    row("play.circle", T("Xem lại hiệu ứng khởi động"), T("Phát lại hoạt ảnh chào mừng Yume. và chọn chế độ")) { model.replayIntro() }
+                    row("play.circle", "重看启动动画", "重播 Yume. 欢迎动画并选择模式") { model.replayIntro() }
                 }
                 Section { Text("Hassle Kam iOS \(AppInfo.version) · 对应原版 \(AppInfo.reference)\n算法、神经网络与参数来自 Yume. System / Đỗ Đạt 的 XPAN-MODE 项目，仅供个人学习使用。").font(.caption).foregroundStyle(.secondary) }
             }
-            .navigationTitle(T("Cài đặt")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(T("Xong")) { dismiss() } } }
+            .navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .sheet(isPresented: $algo) { AlgorithmSheet() }
+            .alert("LUNA. FRAME · Gemini API 密钥", isPresented: $frameKey) {
+                TextField("AIza...", text: $draftKey)
+                Button("保存") { model.settings.geminiKey = draftKey.trimmingCharacters(in: .whitespacesAndNewlines) }
+                Button("清除", role: .destructive) { model.settings.geminiKey = ""; draftKey = "" }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("留空则完全使用本地离线 AI；填写 Gemini API Key 可额外启用云端语义分析。")
+            }
         }
         .tint(Theme.orange).preferredColorScheme(.dark)
+        .onAppear { icon = UIApplication.shared.alternateIconName }
     }
+
+    /// 原版设置页把 11 款图标直接铺在「应用图标」下面，左右滑动选择。
+    private var iconBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            label("app.badge", "应用图标", "选择主屏幕图标（离开应用后自动更新）")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(Array(IconPicker.choices.enumerated()), id: \.offset) { _, item in
+                        Button {
+                            UIApplication.shared.setAlternateIconName(item.name) { e in
+                                if e == nil { Task { @MainActor in icon = item.name } }
+                            }
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image((item.name ?? "AppIcon") + "Preview").resizable().frame(width: 64, height: 64)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(icon == item.name ? Theme.orange : .clear, lineWidth: 2.5).padding(-3))
+                                Text(item.title).font(.caption2).foregroundStyle(icon == item.name ? Theme.orange : .secondary).lineLimit(1)
+                            }.frame(width: 72)
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.vertical, 4)
+            }
+        }.padding(.vertical, 4)
+    }
+
     private func label(_ i: String, _ t: String, _ d: String) -> some View {
         HStack(alignment: .top, spacing: 12) { Image(systemName: i).foregroundStyle(Theme.orange).frame(width: 22); VStack(alignment: .leading, spacing: 2) { Text(t).font(.subheadline.weight(.semibold)); Text(d).font(.caption).foregroundStyle(.secondary) } }
     }
@@ -107,7 +166,7 @@ struct AlgorithmSheet: View {
                 Section(T("Thuật toán ảnh thường (LUNA.4I)")) {
                     Picker("", selection: Binding(get: { model.settings.normalAlgorithm }, set: { model.settings.normalAlgorithm = $0 })) { Text(T("Tự động")).tag(0); Text("Extensions").tag(1); Text("RAW 1×").tag(2); Text("Burst").tag(3) }.pickerStyle(.segmented)
                     ForEach(notes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
-                    Text("iOS 没有 Camera2 Extensions；“自动”与“Extensions”使用系统自带的多帧处理。").font(.caption2).foregroundStyle(.secondary)
+                    Text("iOS 没有 Camera2 Extensions；“自动”与“Extensions”改走 LUNA.4I：有 RAW 用 RAW 1×，否则多帧合成。处理完成后才保存。").font(.caption2).foregroundStyle(.secondary)
                 }
                 Section(T("Thuật toán LUNA AI HDR")) {
                     Text("大幅压低高光，保留电脑屏幕上的文字、灯泡细节，以及自然的冷白 / 暖黄光色。").font(.caption)
@@ -125,17 +184,24 @@ struct AlgorithmSheet: View {
 struct IconPicker: View {
     @State private var current = UIApplication.shared.alternateIconName
     static let names: [String?] = [nil] + (1...10).map { "IconNoel\($0)" }
+    static let choices: [(name: String?, title: String)] = [
+        (nil, "默认"), ("IconNoel1", "圣诞帽"), ("IconNoel2", "落雪"), ("IconNoel3", "松枝"), ("IconNoel4", "暖灯"),
+        ("IconNoel5", "北欧红"), ("IconNoel6", "雪花"), ("IconNoel7", "围巾"), ("IconNoel8", "驯鹿"), ("IconNoel9", "冰霜"), ("IconNoel10", "月桂"),
+    ]
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 14)], spacing: 14) {
-                ForEach(Self.names, id: \.self) { n in
-                    Button { UIApplication.shared.setAlternateIconName(n) { e in if e == nil { Task { @MainActor in current = n } } } } label: {
-                        Image((n ?? "AppIcon") + "Preview").resizable().frame(width: 76, height: 76).clipShape(RoundedRectangle(cornerRadius: 17))
-                            .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(current == n ? Theme.orange : .clear, lineWidth: 3).padding(-4))
+                ForEach(Self.choices, id: \.title) { item in
+                    Button { UIApplication.shared.setAlternateIconName(item.name) { e in if e == nil { Task { @MainActor in current = item.name } } } } label: {
+                        VStack(spacing: 6) {
+                            Image((item.name ?? "AppIcon") + "Preview").resizable().frame(width: 76, height: 76).clipShape(RoundedRectangle(cornerRadius: 17))
+                                .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(current == item.name ? Theme.orange : .clear, lineWidth: 3).padding(-4))
+                            Text(item.title).font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }.padding()
-            Text(T("Có thể thay đổi lại bất cứ lúc nào trong phần Cài đặt.")).font(.caption).foregroundStyle(.secondary)
-        }.navigationTitle(T("Biểu tượng ứng dụng"))
+            Text("随时可以在设置中重新更换。").font(.caption).foregroundStyle(.secondary)
+        }.navigationTitle("应用图标")
     }
 }

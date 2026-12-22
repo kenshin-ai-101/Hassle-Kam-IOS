@@ -6,6 +6,7 @@ import SwiftUI
 /// 社群页。参考项目印的是作者的群二维码和收款码；这里的链接写在 AppLinks.json，二维码由链接现场生成。
 struct CommunityView: View {
     var done: String = T("Đóng"), action: () -> Void
+    init(done: String = T("Đóng"), action: @escaping () -> Void) { self.done = done; self.action = action }
     private let links = AppLinks.shared
     @Environment(\.openURL) private var openURL
     var body: some View {
@@ -42,6 +43,7 @@ struct CommunityView: View {
 /// “有什么新”。条目与参考项目 WhatsNew 8.0 Noel 相同。
 struct WhatsNewView: View {
     var button: String = T("Xong"), action: () -> Void
+    init(button: String = T("Xong"), action: @escaping () -> Void) { self.button = button; self.action = action }
     static let items: [(String, String)] = [
         ("Phiên bản Giáng Sinh 8.0 Noel Edition", "Màn khởi động Noel mới kèm logo Yume. phát sáng đỏ, tuyết rơi tương tác nghiêng máy và 5 khung ảnh Giáng Sinh."),
         ("LUNA.4I AI HDR tích hợp mọi chế độ", "Ghép đa phơi sáng AI HDR luôn hoạt động trên cả XPAN & X2D II: giữ rõ bóng đèn gắt và nét chữ trên nền trắng, giảm tối bóng lan xung quanh cho ảnh sáng trong tự nhiên."),

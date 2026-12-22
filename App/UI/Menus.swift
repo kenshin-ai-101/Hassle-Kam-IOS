@@ -6,26 +6,56 @@ struct MenuItem: Identifiable { var id: String { title }; var icon: String, titl
 
 struct MenuSheet: View {
     var items: [MenuItem]
-    @Environment(\.dismiss) private var dismiss
+    var body: some View { MenuCards(items: items, axis: .horizontal) }
+}
+
+/// 横屏时从右侧滑出的拍摄菜单，对照原版 landscape Dialog：宽度约 62%，贴右边，点空白关闭。
+struct SideMenu: View {
+    @Environment(CameraModel.self) private var model
+    var items: [MenuItem]
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(items) { i in
-                    Button { i.action(); Haptics.tick() } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack { Image(systemName: i.icon).font(.system(size: 18)).foregroundStyle(i.on ? Theme.orange : .white.opacity(0.85)); Spacer(); if i.new { NewBadge() } }
-                            Spacer(minLength: 0)
-                            Text(i.title).font(.ui(size: 13.5, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
-                            Text(i.sub).font(.ui(size: 10.5)).foregroundStyle(i.on ? Theme.orange : .white.opacity(0.55)).lineLimit(2)
-                        }
-                        .padding(12).frame(width: 132, height: 112)
-                        .background(RoundedRectangle(cornerRadius: 16).fill(i.on ? Theme.orange.opacity(0.14) : Color(hex: 0x202024)))
-                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(i.on ? Theme.orange.opacity(0.8) : .white.opacity(0.14), lineWidth: i.on ? 1.5 : 1))
-                    }.pressable(0.96)
-                }
-            }.padding(16)
+        GeometryReader { g in
+            let w = min(g.size.width * 0.62, 606)
+            ZStack(alignment: .trailing) {
+                Color.black.opacity(0.22).ignoresSafeArea().onTapGesture { model.sheet = nil }
+                MenuCards(items: items, axis: .vertical)
+                    .frame(width: w)
+                    .frame(maxHeight: .infinity)
+                    .background(
+                        UnevenRoundedRectangle(cornerRadii: .init(topLeading: 30, bottomLeading: 30, bottomTrailing: 0, topTrailing: 0))
+                            .fill(LinearGradient(colors: [Color(hex: 0x2B2B2E), Color(hex: 0x17171A)], startPoint: .leading, endPoint: .trailing))
+                    )
+                    .overlay(alignment: .leading) { Capsule().fill(.white.opacity(0.35)).frame(width: 4, height: 36).padding(.leading, 11) }
+                    .transition(.move(edge: .trailing))
+            }
         }
-        .presentationDetents([.height(150)]).presentationBackground(Color(hex: 0x17171A)).presentationDragIndicator(.visible)
+        .ignoresSafeArea()
+    }
+}
+
+struct MenuCards: View {
+    var items: [MenuItem]
+    var axis: Axis
+    var body: some View {
+        let grid = axis == .vertical
+        ScrollView(grid ? .vertical : .horizontal, showsIndicators: false) {
+            let cells = ForEach(items) { i in
+                Button { i.action(); Haptics.tick() } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack { Image(systemName: i.icon).font(.system(size: 18)).foregroundStyle(i.on ? Theme.orange : .white.opacity(0.85)); Spacer(); if i.new { NewBadge() } }
+                        Spacer(minLength: 0)
+                        Text(i.title).font(.ui(size: 13.5, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(i.sub).font(.ui(size: 10.5)).foregroundStyle(i.on ? Theme.orange : .white.opacity(0.55)).lineLimit(2)
+                    }
+                    .padding(12).frame(width: grid ? nil : 132, height: 112)
+                    .frame(maxWidth: grid ? .infinity : nil)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(i.on ? Theme.orange.opacity(0.14) : Color(hex: 0x202024)))
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(i.on ? Theme.orange.opacity(0.8) : .white.opacity(0.14), lineWidth: i.on ? 1.5 : 1))
+                }.pressable(0.96)
+            }
+            if grid { LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) { cells }.padding(18) }
+            else { HStack(spacing: 10) { cells }.padding(16) }
+        }
     }
 }
 

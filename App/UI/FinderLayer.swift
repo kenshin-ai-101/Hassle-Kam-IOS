@@ -15,7 +15,7 @@ struct FinderLayer: View {
                 if model.boot == .off { Level(roll: model.roll).allowsHitTesting(false) }
                 if let p = model.focusMark { FocusBox(focusing: model.readout.isFocusing).position(x: p.x * size.width, y: p.y * size.height).allowsHitTesting(false) }
                 ShutterFx(count: model.fx, curtain: model.settings.captureFx == 1).allowsHitTesting(false)
-                if model.stack != nil || (model.mode.isHQ && model.isCapturing) { CaptureFx().allowsHitTesting(false) }
+                if model.stack != nil || (model.mode.isHQ && model.isCapturing) || model.developing > 0 { CaptureFx().allowsHitTesting(false) }
                 if model.mode == .pano { PanoOverlay() }
                 if let g = model.guide { GuideOverlay(guide: g) }
                 if let s = model.splash { ModeSplash(text: s).allowsHitTesting(false) }
@@ -57,12 +57,27 @@ struct Level: View {
     }
 }
 
+/// 原版 FocusBox：四个角的括号，对焦中白色，锁定后变黄，并带一次缩小动画。
 struct FocusBox: View {
     var focusing: Bool
     @State private var shrink = false
     var body: some View {
-        RoundedRectangle(cornerRadius: 4).strokeBorder(focusing ? .white : Color(hex: 0xFFD60A), lineWidth: 1.4).frame(width: 64, height: 64)
-            .scaleEffect(shrink ? 1 : 1.35).onAppear { withAnimation(.spring(duration: 0.25)) { shrink = true } }
+        let color: Color = focusing ? .white : Color(hex: 0xFFD60A)
+        Canvas { c, size in
+            let side = min(size.width, size.height), half = side * 0.17 * 1.35, arm = half * 0.45
+            let cx = size.width / 2, cy = size.height / 2
+            var p = Path()
+            func corner(_ x: CGFloat, _ y: CGFloat, _ sx: CGFloat, _ sy: CGFloat) {
+                p.move(to: CGPoint(x: x + sx * arm, y: y)); p.addLine(to: CGPoint(x: x, y: y)); p.addLine(to: CGPoint(x: x, y: y + sy * arm))
+            }
+            corner(cx - half, cy - half, 1, 1)
+            corner(cx + half, cy - half, -1, 1)
+            corner(cx - half, cy + half, 1, -1)
+            corner(cx + half, cy + half, -1, -1)
+            c.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: 1.6, lineCap: .square, lineJoin: .miter))
+        }
+        .frame(width: 72, height: 72)
+        .scaleEffect(shrink ? 1 : 1.35).onAppear { withAnimation(.spring(duration: 0.25)) { shrink = true } }
     }
 }
 
@@ -88,7 +103,7 @@ struct CaptureFx: View {
                     Text(s.stopping ? T("Đang dừng…") : s.long ? T("Giữ điện thoại ổn định · bấm nút chụp để dừng") : model.motion.isSteady ? T("Máy đang vững · bấm nút chụp để dừng sớm") : T("Giữ chắc máy hoặc đặt lên chân máy · bấm nút chụp để dừng sớm")).font(.ui(size: 11))
                     if !s.long { ProgressView(value: min(1, e / s.total)).tint(Color(hex: 0xFFD36B)).frame(width: 160) }
                 } else {
-                    Text(T("Ghép các khung")).font(.ui(size: 15, weight: .semibold)); Text(T("Khử nhiễu, giữ chi tiết")).font(.ui(size: 11))
+                    Text("LUNA 引擎").font(.ui(size: 15, weight: .semibold)); Text(T("Ghép các khung") + " · " + T("Khử nhiễu, giữ chi tiết")).font(.ui(size: 11))
                 }
             }
             .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 10).background(RoundedRectangle(cornerRadius: 14).fill(.black.opacity(0.55)))
