@@ -2,7 +2,15 @@ import LunaCore
 import SwiftUI
 
 /// 参考项目的底部菜单：每项一个图标、标题、状态说明，开启时高亮。
-struct MenuItem: Identifiable { var id: String { title }; var icon: String, title: String, sub: String, on = false, new = false, action: () -> Void }
+struct MenuItem: Identifiable {
+    var id: String { title }
+    var icon: String
+    var title: String
+    var sub: String
+    var on = false
+    var new = false
+    var action: () -> Void
+}
 
 struct MenuSheet: View {
     var items: [MenuItem]

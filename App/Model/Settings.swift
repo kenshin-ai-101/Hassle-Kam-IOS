@@ -36,7 +36,9 @@ struct LUTEntry: Codable, Identifiable, Equatable {
 struct Settings: Codable, Equatable {
     var body: CameraBody = .xpan, wide169 = false, classic = true, light = false, x2dGreen = false
     var mode: CaptureMode = .normal, nightSeconds = 5
-    var look = LookState(), presetID: String?, cam = CamParams()
+    var look = LookState()
+    var presetID: String?
+    var cam = CamParams()
     var star = 0, flash = 0, hdr = 0, grid = false, timer = false
     var captureFx = 0, shutterSound = 0, transition = 0
     var normalAlgorithm = 0, hdrAlgorithm = 0

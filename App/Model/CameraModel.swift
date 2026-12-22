@@ -11,12 +11,30 @@ final class CameraModel {
     enum Sheet: String, Identifiable { case capture, other, nightArt, effects, frames, settings, review, community, news; var id: String { rawValue } }
     enum Intro: Equatable { case first, updated, replay }
     enum Boot: Equatable { case off, standby, running(Date) }
-    struct Toast: Equatable { var text: String, id = UUID() }
+    struct Toast: Equatable {
+        var text: String
+        var id = UUID()
+    }
     /// wanted：用户选的扫动方向，1 向右、-1 向左。
     struct Pano: Equatable { enum Phase: Equatable { case idle, sweeping, stitching(Int) }; var phase = Phase.idle, wanted = 1, direction = 0, progress = 0.0, pitch = 0.0, frames = 0 }
-    struct Stack: Equatable { var long: Bool, started = Date(), total: Double, frames = 0, stopping = false }
+    struct Stack: Equatable {
+        var long: Bool
+        var started = Date()
+        var total: Double
+        var frames = 0
+        var stopping = false
+    }
     struct Guide: Equatable { enum Phase: Equatable { case scanning(String), orient(portrait: Bool), guiding, locked, optimal }
-        var phase: Phase, advice: FrameAdvice? = nil, dx = 0.0, dy = 0.0, zoomText = "", poseText = "", poseOK = false, poseIcon = "", filterApplied = false }
+        var phase: Phase
+        var advice: FrameAdvice? = nil
+        var dx = 0.0
+        var dy = 0.0
+        var zoomText = ""
+        var poseText = ""
+        var poseOK = false
+        var poseIcon = ""
+        var filterApplied = false
+    }
 
     // MARK: 状态
     var access: Access = .unknown

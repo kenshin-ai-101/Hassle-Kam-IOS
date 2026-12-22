@@ -230,7 +230,10 @@ struct NightBadge: View {
 
 /// 通用图标按钮（齿轮、闪光灯、主题、切换布局、编辑）。
 struct IconKey: View {
-    var symbol: String, light = false, tint: Color? = nil, action: () -> Void
+    var symbol: String
+    var light = false
+    var tint: Color? = nil
+    var action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(tint ?? Theme.ink(light).opacity(0.88))
