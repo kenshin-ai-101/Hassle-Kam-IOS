@@ -128,10 +128,18 @@ final class CameraModel {
         intro = settings.introVersion.isEmpty ? .first : settings.introVersion != AppInfo.version ? .updated : nil
         if isX2D, !settings.x2dBooted { boot = .standby }
         // 原版拨盘默认 EV。这次对齐后只拉回一次，之后仍尊重用户自己的切换。
-        if !UserDefaults.standard.bool(forKey: "dialFocus.evDefault") {
+        if !UserDefaults.standard.bool(forKey: "dialFocus.evDefault.v2") {
             settings.dialFocus = false
-            UserDefaults.standard.set(true, forKey: "dialFocus.evDefault")
+            UserDefaults.standard.set(true, forKey: "dialFocus.evDefault.v2")
         }
+        // 原版相机参数默认自动曝光、EV 0。把调试拨盘留下的补偿拉回一次。
+        if !UserDefaults.standard.bool(forKey: "cam.evDefault") {
+            settings.cam.ev = 0
+            settings.cam.seconds = nil
+            settings.cam.iso = nil
+            UserDefaults.standard.set(true, forKey: "cam.evDefault")
+        }
+        setLunaLanguage(settings.language)
         syncFinder()
     }
 
@@ -185,8 +193,9 @@ final class CameraModel {
         }
     }
     private func countRemaining() {
-        let free = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
-        remaining = min(9999, Int(free / 9_000_000))
+        // 原版按外部存储可用字节 / 12,582,912 估算还能拍多少张，上限 99999
+        let free = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
+        remaining = min(99999, max(0, free / 12_582_912))
     }
 
     private func changed(from old: Settings) {
@@ -196,6 +205,7 @@ final class CameraModel {
         if mode != .double || settings.body != old.body || settings.wide169 != old.wide169 { dropDouble() }
         if settings.look.filter != old.look.filter || settings.body != old.body { SharedStore.currentFilter = settings.look.filter; SharedStore.reload() }
         if settings.hdr != old.hdr { hits = 0; misses = 0; hdrActive = settings.hdr == 1 }
+        if settings.language != old.language { setLunaLanguage(settings.language) }
         syncFinder()
     }
     private func syncFinder() {
@@ -305,12 +315,12 @@ final class CameraModel {
         if m == .hqRaw, !rawAvailable { say(tr("Ống kính đang chọn không có RAW")); return }
         if m == .hqRaw, let s = stop, s.factor != 1, let native = stops.first(where: { $0.deviceID == s.deviceID && $0.factor == 1 }) {
             choose(native)
-            say("RAW 只能在这颗镜头的原始焦段拍摄，已切回去")
+            say(T("RAW 只能在这颗镜头的原始焦段拍摄，已切回去"))
         }
         if m == .pano, isX2D { say(tr("Panorama XPAN chỉ khả dụng ở chế độ XPAN")); return }
         if m == .up, isX2D, settings.wide169 { return }
         if m == .double, old != .normal { say(tr("Phơi sáng kép chỉ dùng ở chế độ ảnh thường: hãy tắt Chụp nhanh / HQ / Night ART / Live Art trước")); return }
-        if m == .liveArt, !engine.supportsLive { say("这颗镜头不支持实况照片"); return }
+        if m == .liveArt, !engine.supportsLive { say(T("这颗镜头不支持实况照片")); return }
         settings.mode = m; stopGuide()
         if m == .pano { pano = Pano() }
         switch m {
@@ -369,14 +379,14 @@ final class CameraModel {
         s.cam = p.cam; s.presetID = p.id; library.prepare(p.look.lutID); settings = s; lutMode = false; Haptics.tick(); Sounds.filterTick(settings)
     }
     func selectLUT(_ id: String?) {
-        guard library.prepare(id) else { say("这个 LUT 文件已损坏，请删除后重新导入"); return }
+        guard library.prepare(id) else { say(T("这个 LUT 文件已损坏，请删除后重新导入")); return }
         var s = settings; s.look = LookState(); s.look.lutID = id; if s.presetID != nil { s.cam = CamParams() }; s.presetID = nil; settings = s; Haptics.tick(); Sounds.filterTick(settings)
     }
     func importLUTs(_ u: [URL]) {
         guard !importing else { say(tr("Đang xử lý LUT, vui lòng chờ…")); return }
         importing = true
         Task { let r = await library.importLUTs(u); importing = false; lutMode = true; if let e = r.added.last { selectLUT(e.id) }
-            say((r.added.isEmpty ? [] : ["已导入 \(r.added.count) 个 LUT"] + []).joined() + (r.failures.isEmpty ? "" : "\n" + r.failures.joined(separator: "\n"))) }
+            say((r.added.isEmpty ? [] : [T("已导入 {0} 个 LUT", r.added.count)]).joined() + (r.failures.isEmpty ? "" : "\n" + r.failures.joined(separator: "\n"))) }
     }
     func deleteLUT(_ e: LUTEntry) { if settings.look.lutID == e.id { selectLUT(nil) }; library.removeLUT(e.id); say(tr("Đã xoá LUT \"{0}\"", e.name)) }
     func savePreset(_ n: String) {
@@ -401,7 +411,7 @@ final class CameraModel {
             Sounds.play(.lensClose, settings)
             Task { try? await Task.sleep(for: .milliseconds(450)); Sounds.play(.lensOpen, settings, volume: 0.8) }
         }
-        if mode == .hqRaw, s.factor != 1 { settings.mode = .hq; say("这个焦段不能出 RAW，已改回 LUNA. HQ") }
+        if mode == .hqRaw, s.factor != 1 { settings.mode = .hq; say(T("这个焦段不能出 RAW，已改回 LUNA. HQ")) }
         Task { do { try await engine.start(stop: s, live: mode == .liveArt); restoreControls() } catch { say(error.localizedDescription) } }
     }
     func setZoom(_ z: Double) { guard !isCapturing else { return }; zoom = clamp(z, 1, 8 / max(1, Double(stop?.factor ?? 1))); syncFinder() }
@@ -660,7 +670,7 @@ final class CameraModel {
         try? small.jpegData(compressionQuality: 0.85)?.write(to: u, options: .atomic)
         SharedStore.latest = .init(caption: "\(d.caption.focal)mm · \(d.caption.aperture) · ISO \(d.caption.iso)", body: settings.isX2D ? "X2D II" : "XPAN 65:24"); SharedStore.reload()
     }
-    func saveFramed() { guard let d = last, d.basePath != nil else { return }; let s = settings; Task { do { try await Task.detached { [lab] in try await lab.saveFramed(d, settings: s) }.value; say("相框照片已保存") } catch { say(error.localizedDescription) } } }
+    func saveFramed() { guard let d = last, d.basePath != nil else { return }; let s = settings; Task { do { try await Task.detached { [lab] in try await lab.saveFramed(d, settings: s) }.value; say(T("相框照片已保存")) } catch { say(error.localizedDescription) } } }
     /// 冷启动后从 App Group 的 latest.jpg 恢复缩略图，点开仍能看最近一张。
     private func restoreThumb() {
         guard last == nil, let u = SharedStore.latestPhotoURL, let img = UIImage(contentsOfFile: u.path) else { return }

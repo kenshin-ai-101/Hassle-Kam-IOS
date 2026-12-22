@@ -25,10 +25,10 @@ enum CameraError: LocalizedError {
     case noCamera, cannotConfigure, captureFailed(String), busy
     var errorDescription: String? {
         switch self {
-        case .noCamera: return "没有找到可用的后置相机"
-        case .cannotConfigure: return "相机启动失败，请重开 App 再试"
-        case .captureFailed(let s): return "拍摄没有成功：\(s)"
-        case .busy: return "上一张还没拍完"
+        case .noCamera: return T("没有找到可用的后置相机")
+        case .cannotConfigure: return T("相机启动失败，请重开 App 再试")
+        case .captureFailed(let s): return T("拍摄没有成功：{0}", s)
+        case .busy: return T("上一张还没拍完")
         }
     }
 }
@@ -302,12 +302,12 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<CapturedShot, Error>) in
             queue.async { [self] in
                 guard session.isRunning, let d = input?.device, let conn = photoOutput.connection(with: .video), conn.isActive else {
-                    c.resume(throwing: CameraError.captureFailed("相机还没准备好")); return
+                    c.resume(throwing: CameraError.captureFailed(T("相机还没准备好"))); return
                 }
                 let angle = levelCapture ? (coordinator?.videoRotationAngleForHorizonLevelCapture ?? previewAngle) : previewAngle
                 if conn.isVideoRotationAngleSupported(angle) { conn.videoRotationAngle = angle }
                 if case .rawBracket = shot, !supportsRAW || d.videoZoomFactor != 1 {
-                    c.resume(throwing: CameraError.captureFailed(supportsRAW ? "RAW 合成不支持变焦，请先回到镜头原始焦段" : "这颗镜头不提供 RAW 数据")); return
+                    c.resume(throwing: CameraError.captureFailed(supportsRAW ? T("RAW 合成不支持变焦，请先回到镜头原始焦段") : T("这颗镜头不提供 RAW 数据"))); return
                 }
                 let s = makeSettings(shot, d)
                 let id = s.uniqueID
@@ -440,7 +440,7 @@ private final class PhotoReceiver: NSObject, AVCapturePhotoCaptureDelegate {
         let cb = done
         done = nil
         // 包围曝光只丢一张仍可合成，所以只有一张都没拿到才算失败
-        if shot.processed.isEmpty { cb?(.failure(CameraError.captureFailed((error ?? failure)?.localizedDescription ?? "没有收到图像"))) }
+        if shot.processed.isEmpty { cb?(.failure(CameraError.captureFailed((error ?? failure)?.localizedDescription ?? T("没有收到图像")))) }
         else { cb?(.success(shot)) }
     }
 }

@@ -20,13 +20,14 @@ struct RootView: View {
             }
             .frame(width: size.width, height: size.height).ignoresSafeArea()
             .overlay { if model.volHint != nil { VolumeKeyHint().frame(width: size.width, height: size.height) } }
+            .id(model.settings.language)
         }
         .animation(.easeInOut(duration: 0.2), value: model.toast)
         .animation(.easeInOut(duration: 0.3), value: model.settings.body)
         .statusBarHidden().persistentSystemOverlays(.hidden).preferredColorScheme(.dark)
         .background(OrientationReader { model.setInterfaceFlipped($0) })
         .background { HardwareKeys(down: { model.volumeDown(long: $0) }, up: { model.volumeUp(long: $0) }, enabled: { model.hardwareKeysActive }) }
-        .overlay { if model.intro != nil { IntroFlow() } }
+        .overlay { if model.intro != nil { IntroFlow().id(model.settings.language) } }
         .sheet(item: Binding(get: { switch model.sheet { case .capture, .nightArt, .other, .review, .none: return nil; default: return model.sheet } }, set: { model.sheet = $0 })) { s in
             Group {
                 switch s {
@@ -37,7 +38,7 @@ struct RootView: View {
                 case .community: CommunityView { model.sheet = nil }
                 case .news: WhatsNewView { model.sheet = nil }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
                 }
-            }.environment(model)
+            }.environment(model).id(model.settings.language)
         }
         .animation(.spring(duration: 0.28), value: model.sheet)
         .onChange(of: model.sheet) { o, n in if (o == .settings) != (n == .settings) { model.pauseForSheet(n == .settings) } }
@@ -51,7 +52,7 @@ struct PermissionView: View {
         VStack(spacing: 14) {
             Image(systemName: "camera.aperture").font(.system(size: 44)).foregroundStyle(Theme.orange)
             Text(T("Cần cấp quyền Camera để sử dụng Hassle Kam.")).font(.title3.weight(.semibold)).foregroundStyle(.white)
-            Button("打开系统设置") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(.borderedProminent).tint(Theme.orange)
+            Button(T("打开系统设置")) { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(.borderedProminent).tint(Theme.orange)
         }
     }
 }

@@ -69,7 +69,7 @@ struct FeatureTour: View {
             Group {
                 switch page {
                 case 0: shot("TourXpan", T("Panorama chuẩn tuyệt tác Hasselblad"), "XPAN · 65:24")
-                case 1: HStack(spacing: 12) { Image("TourX2d1").resizable().scaledToFit(); Image("TourX2d2").resizable().scaledToFit() }.frame(maxHeight: 220).overlay(alignment: .bottom) { caption("经典 4:3 与 16:9 画幅 — 层次丰富，质感细腻", "X2D II") }
+                case 1: HStack(spacing: 12) { Image("TourX2d1").resizable().scaledToFit(); Image("TourX2d2").resizable().scaledToFit() }.frame(maxHeight: 220).overlay(alignment: .bottom) { caption(T("经典 4:3 与 16:9 画幅 — 层次丰富，质感细腻"), "X2D II") }
                 case 2: modes
                 case 3: colors
                 default: hdr
@@ -115,20 +115,20 @@ struct FeatureTour: View {
     }
     private var hdr: some View {
         VStack(spacing: 12) {
-            Text("平衡强光区域，完整保留暗部细节").font(.ui(size: 19, weight: .bold)).multilineTextAlignment(.center)
+            Text(T("平衡强光区域，完整保留暗部细节")).font(.ui(size: 19, weight: .bold)).multilineTextAlignment(.center)
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Image("TourHdrOn").resizable().scaledToFit()
                     Image("TourHdrOff").resizable().scaledToFit().mask(alignment: .leading) { Rectangle().frame(width: g.size.width * split) }
                     Rectangle().fill(.white).frame(width: 2).offset(x: g.size.width * split - 1)
                     // 原版两个标签：点按切换并 playTabSwitch(0 普通 / 1 HDR) + hapticTick
-                    Text("普通照片").font(.caption.bold()).padding(6).background(Capsule().fill(.black.opacity(0.6))).highPriorityGesture(TapGesture().onEnded { tab(0) }).padding(8).frame(maxHeight: .infinity, alignment: .top)
+                    Text(T("普通照片")).font(.caption.bold()).padding(6).background(Capsule().fill(.black.opacity(0.6))).highPriorityGesture(TapGesture().onEnded { tab(0) }).padding(8).frame(maxHeight: .infinity, alignment: .top)
                     Text("AI HDR").font(.caption.bold()).padding(6).background(Capsule().fill(Theme.orange)).highPriorityGesture(TapGesture().onEnded { tab(1) }).padding(8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 }
                 // 原版拖动分隔线越过中点时 hapticTick
                 .contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { split = clamp($0.location.x / g.size.width, 0, 1); let over = split >= 0.5; if over != pastMid { pastMid = over; IntroSfx.hapticTick() } })
             }.aspectRatio(16 / 9, contentMode: .fit)
-            Text("点按或拖动图片进行对比").font(.ui(size: 11)).foregroundStyle(.secondary)
+            Text(T("点按或拖动图片进行对比")).font(.ui(size: 11)).foregroundStyle(.secondary)
         }
     }
 }
@@ -157,7 +157,7 @@ struct Highlights: View {
                     HStack(spacing: 16) { ForEach(IconPicker.names, id: \.self) { n in Button { icon = n; IntroSfx.hapticTick() } label: { Image((n ?? "AppIcon") + "Preview").resizable().frame(width: 92, height: 92).clipShape(RoundedRectangle(cornerRadius: 21)).overlay(RoundedRectangle(cornerRadius: 23).strokeBorder(icon == n ? Theme.orange : .clear, lineWidth: 3).padding(-4)) }.padding(4) } }.padding(.horizontal, 20)
                 }
                 let change = icon != UIApplication.shared.alternateIconName
-                Text(change ? "新图标会在你离开应用时自动更新 · 之后可在设置中更改。" : T("Có thể thay đổi lại bất cứ lúc nào trong phần Cài đặt.")).font(.ui(size: 11)).foregroundStyle(.secondary)
+                Text(change ? T("新图标会在你离开应用时自动更新 · 之后可在设置中更改。") : T("Có thể thay đổi lại bất cứ lúc nào trong phần Cài đặt.")).font(.ui(size: 11)).foregroundStyle(.secondary)
                 HStack(spacing: 14) {
                     // 原版 backToHighlightsSlide：hapticTick + playSlideWhoosh(3)
                     Button(T("Quay lại")) { IntroSfx.hapticTick(); IntroSfx.playSlideWhoosh(3); withAnimation { icons = false } }.foregroundStyle(.white.opacity(0.7))

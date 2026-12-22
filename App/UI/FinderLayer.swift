@@ -12,7 +12,8 @@ struct FinderLayer: View {
                 LensSwitch(count: model.lensFx, curtain: model.settings.transition == 1) { FinderView(renderer: model.finder) }
                 if let d = model.doubleOverlay { Image(uiImage: d).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped().opacity(0.42).allowsHitTesting(false) }
                 if model.settings.grid { Grid3().allowsHitTesting(false) }
-                if model.boot == .off { Level(roll: model.roll).allowsHitTesting(false) }
+                // X2D 原版用取景器右侧和底部的姿态尺，中间这条水平线只留给 XPAN
+                if model.boot == .off, !model.isX2D { Level(roll: model.roll).allowsHitTesting(false) }
                 if let p = model.focusMark { FocusBox(focusing: model.readout.isFocusing, span: min(size.width, size.height)).position(x: p.x * size.width, y: p.y * size.height).allowsHitTesting(false) }
                 ShutterFx(count: model.fx, curtain: model.settings.captureFx == 1).allowsHitTesting(false)
                 if model.stack != nil || (model.mode.isHQ && model.isCapturing) || model.developing > 0 { CaptureFx().allowsHitTesting(false) }
@@ -105,7 +106,7 @@ struct CaptureFx: View {
                     Text(s.stopping ? T("Đang dừng…") : s.long ? T("Giữ điện thoại ổn định · bấm nút chụp để dừng") : model.motion.isSteady ? T("Máy đang vững · bấm nút chụp để dừng sớm") : T("Giữ chắc máy hoặc đặt lên chân máy · bấm nút chụp để dừng sớm")).font(.ui(size: 11))
                     if !s.long { ProgressView(value: min(1, e / s.total)).tint(Color(hex: 0xFFD36B)).frame(width: 160) }
                 } else {
-                    Text("LUNA 引擎").font(.ui(size: 15, weight: .semibold)); Text(T("Ghép các khung") + " · " + T("Khử nhiễu, giữ chi tiết")).font(.ui(size: 11))
+                    Text(T("LUNA 引擎")).font(.ui(size: 15, weight: .semibold)); Text(T("Ghép các khung") + " · " + T("Khử nhiễu, giữ chi tiết")).font(.ui(size: 11))
                 }
             }
             .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 10).background(RoundedRectangle(cornerRadius: 14).fill(.black.opacity(0.55)))

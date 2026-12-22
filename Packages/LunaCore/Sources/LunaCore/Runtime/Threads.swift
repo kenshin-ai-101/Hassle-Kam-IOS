@@ -1,8 +1,16 @@
 import Foundation
 
 public struct LunaError: Error, LocalizedError { public let message: String; init(_ m: String) { message = m }; public var errorDescription: String? { message } }
-/// 文案翻译，键是参考项目里的原文。占位符写作 {0}、{1}。
-public func tr(_ s: String, _ a: Any...) -> String { var o = Translations.zh[s] ?? s; for (i, v) in a.enumerated() { o = o.replacingOccurrences(of: "{\(i)}", with: "\(v)") }; return o }
+/// 当前界面语言：zh 为简体中文，en 为 English。设置页切换后由 App 写入。
+nonisolated(unsafe) public var lunaLanguage = "zh"
+public func setLunaLanguage(_ code: String) { lunaLanguage = code == "en" ? "en" : "zh" }
+
+/// 文案翻译，键是参考项目里的原文，或本移植补上的中文。占位符写作 {0}、{1}。
+public func tr(_ s: String, _ a: Any...) -> String {
+    var o = lunaLanguage == "en" ? (TranslationsEN.en[s] ?? AppEnglish.en[s] ?? s) : (Translations.zh[s] ?? s)
+    for (i, v) in a.enumerated() { o = o.replacingOccurrences(of: "{\(i)}", with: "\(v)") }
+    return o
+}
 
 /// 把并行区内的可变捕获传过 Sendable 检查。各工作线程写的区段互不重叠。
 struct Unchecked<T>: @unchecked Sendable { let v: T; init(_ v: T) { self.v = v } }

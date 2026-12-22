@@ -26,7 +26,7 @@ struct ShutterButton: View {
                 if model.developing > 0 { Circle().trim(from: 0, to: CGFloat(model.percent) / 100).stroke(.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90)).padding(3) }
                 if let c = model.countdown { Text(String(format: "%.1f", c)).font(.ui(size: 17, weight: .bold, design: .monospaced)).foregroundStyle(.white) }
             }
-        }.pressable(0.94).accessibilityLabel("快门")
+        }.pressable(0.94).accessibilityLabel(T("快门"))
     }
 }
 
@@ -108,6 +108,8 @@ struct HDRButton: View {
                 if s == 2 { HDROffSlash(x2d: x2d).frame(width: 28, height: 16) }
             }
             .foregroundStyle(ink)
+            // 原版只把字转 -90°，竖向胶囊本身不转。整颗按钮一起转会变成横的。
+            .rotationEffect(.degrees(x2d ? -90 : 0))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 if x2d {
@@ -119,7 +121,6 @@ struct HDRButton: View {
                         .frame(width: 46, height: 28)
                 }
             }
-            .rotationEffect(.degrees(x2d ? -90 : 0))
         }.pressable(0.92)
     }
 }
@@ -164,7 +165,7 @@ struct StarButton: View {
                     ctx.stroke(line, with: .color(ink), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
                 }
             }
-        }.pressable().accessibilityLabel("光圈模拟")
+        }.pressable().accessibilityLabel(T("光圈模拟"))
     }
 }
 struct StarPopup: View {
@@ -205,8 +206,9 @@ struct LensPicker: View {
                         lensButton(s, ladder: false, hit: CGSize(width: side, height: side))
                     }
                 }
-                .padding(6 * scale)
-                .background(Capsule().fill(.black.opacity(0.28)))
+                // X2D 原版 l0IO 每个焦段是独立圆钮，底下没有共用的灰胶囊
+                .padding(millimeters ? 0 : 6 * scale)
+                .background { if !millimeters { Capsule().fill(.black.opacity(0.28)) } }
             }
         }
         .simultaneousGesture(MagnifyGesture().onChanged { v in model.setZoom(model.zoom * Double(v.magnification > 1 ? 1.01 : 0.99)) })
@@ -296,7 +298,7 @@ struct Thumb: View {
                 .overlay(shape.stroke(.white.opacity(0.6), lineWidth: 2))
                 .position(x: g.size.width / 2, y: g.size.height / 2)
             }
-        }.pressable(0.9).accessibilityLabel("最近的照片")
+        }.pressable(0.9).accessibilityLabel(T("最近的照片"))
         .scaleEffect(pulse ? 1.18 : 1)
         .onChange(of: model.thumbTick) { _, _ in
             pulse = true

@@ -6,8 +6,8 @@ enum PhotoSaver {
         case denied, failed(String)
         var errorDescription: String? {
             switch self {
-            case .denied: return "没有保存照片的权限。请到“设置 › Hassle Kam › 照片”里允许添加照片"
-            case .failed(let s): return "保存失败：\(s)"
+            case .denied: return T("没有保存照片的权限。请到“设置 › Hassle Kam › 照片”里允许添加照片")
+            case .failed(let s): return T("保存失败：{0}", s)
             }
         }
     }

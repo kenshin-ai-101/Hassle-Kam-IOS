@@ -89,5 +89,5 @@ enum FrameCodec {
         return m
     }
     enum Failure: LocalizedError { case decode, encode
-        var errorDescription: String? { self == .decode ? tr("Không đọc được ảnh gốc") : "照片编码失败" } }
+        var errorDescription: String? { self == .decode ? tr("Không đọc được ảnh gốc") : T("照片编码失败") } }
 }

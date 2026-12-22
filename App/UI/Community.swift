@@ -13,10 +13,10 @@ struct CommunityView: View {
         ScrollView {
             VStack(spacing: 14) {
                 Text(T("Cộng đồng chính thức")).font(.ui(size: 22, weight: .bold))
-                if links.groups.isEmpty && links.follow.isEmpty && links.support.isEmpty { Text("尚未设置社群链接（App/AppLinks.json）").font(.footnote).foregroundStyle(.secondary) }
+                if links.groups.isEmpty && links.follow.isEmpty && links.support.isEmpty { Text(T("尚未设置社群链接（App/AppLinks.json）")).font(.footnote).foregroundStyle(.secondary) }
                 ForEach(links.groups) { card($0, button: T("Tham gia nhóm")) }
                 ForEach(links.support) { card($0, button: nil) }
-                ForEach(links.follow) { card($0, button: "关注开发者") }
+                ForEach(links.follow) { card($0, button: T("关注开发者")) }
                 Button(action: action) { Text(done).font(.ui(size: 15, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: 260).frame(height: 44).background(Capsule().fill(Theme.orange)) }.pressable(0.97).padding(.top, 6)
             }.padding(24).frame(maxWidth: 520)
         }.frame(maxWidth: .infinity).foregroundStyle(.white).background(Color.black.opacity(0.92).ignoresSafeArea())
@@ -73,10 +73,10 @@ struct UpdateView: View {
     @Environment(\.openURL) private var openURL
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("新版本 \(release.version.description)").font(.title3.bold())
+            Text(T("新版本 {0}", release.version.description)).font(.title3.bold())
             if !release.title.isEmpty { Text(release.title).font(.headline) }
             ScrollView { Text(release.notes).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
-            HStack { Button("稍后") { dismiss() }; Spacer(); Button("跳过此版本") { UpdateChecker.shared.skip(release); dismiss() }; Button("前往下载") { openURL(release.page); dismiss() }.buttonStyle(.borderedProminent) }
+            HStack { Button(T("稍后")) { dismiss() }; Spacer(); Button(T("跳过此版本")) { UpdateChecker.shared.skip(release); dismiss() }; Button(T("前往下载")) { openURL(release.page); dismiss() }.buttonStyle(.borderedProminent) }
         }.padding(22).tint(Theme.orange).presentationDetents([.medium]).preferredColorScheme(.dark)
     }
 }

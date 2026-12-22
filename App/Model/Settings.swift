@@ -50,6 +50,8 @@ struct Settings: Codable, Equatable {
     var lunaFrVolHintSeen = ""
     /// LUNA.FRAME 可选 Gemini 密钥。留空则只用本地离线分析，与原版相同。
     var geminiKey = ""
+    /// 界面语言：zh 简体中文，en English。
+    var language = "zh"
 
     var format: FrameFormat { body == .xpan ? .pano65x24 : wide169 ? .cine16x9 : .classic4x3 }
     var isX2D: Bool { body == .x2d }
@@ -97,14 +99,14 @@ final class Library {
             let r = await Task.detached { () -> Result<Data, Error> in
                 let scoped = u.startAccessingSecurityScopedResource(); defer { if scoped { u.stopAccessingSecurityScopedResource() } }
                 return Result {
-                    if let n = try u.resourceValues(forKeys: [.fileSizeKey]).fileSize, n > LutLibrary.maxBytes { throw CameraError.captureFailed("文件超过 25 MB") }
+                    if let n = try u.resourceValues(forKeys: [.fileSizeKey]).fileSize, n > LutLibrary.maxBytes { throw CameraError.captureFailed(T("文件超过 25 MB")) }
                     let d = try Data(contentsOf: u); try LutLibrary.load(id: e.id, data: d); return d }
             }.value
             switch r {
             case .success(let d): do { try d.write(to: file(e.id), options: .atomic); luts.append(e); ok.append(e) } catch { bad.append("\(e.name)：\(error.localizedDescription)") }
             case .failure(let x): bad.append("\(e.name)：\(x.localizedDescription)") }
         }
-        if urls.count > LutLibrary.maxPerImport { bad.append("一次最多导入 \(LutLibrary.maxPerImport) 个，其余已跳过") }
+        if urls.count > LutLibrary.maxPerImport { bad.append(T("一次最多导入 {0} 个，其余已跳过", LutLibrary.maxPerImport)) }
         write(luts, "luts.json")
         return (ok, bad)
     }

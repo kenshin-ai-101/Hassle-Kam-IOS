@@ -60,7 +60,7 @@ struct X2dScreen: View {
             ModeButton(colors: c).frame(CGRect(cx: px(gripMid + 110) - 62 * s, cy: py(117) + max(28 * s, 26) / 2, w: 124 * s, h: max(28 * s, 26)))
             let n = CGFloat(max(1, model.stops.count)), top = py(90) + lutD / 2 + 14 * s, bot = max(grip.maxY - 18 * s, top + 72 * s)
             let sc = min(40 * s / 33, max(0.55, (bot - top - 12) / (n * 33 + (n - 1) * 9)))
-            let side = max(44, 33 * sc), pickW = side + 12 * sc, pickH = n * side + (n - 1) * 9 * sc + 12 * sc
+            let side = max(44, 33 * sc), pickW = side, pickH = n * side + (n - 1) * 9 * sc
             LensPicker(scale: sc, millimeters: true).frame(CGRect(cx: px(707.5), cy: n >= 4 ? (top + bot) / 2 : clamp(py(244), top + pickH / 2, max(bot - pickH / 2, top + pickH / 2)), w: pickW, h: pickH))
             DialSwitch().frame(CGRect(cx: px(823.5 + extra), cy: py(275), w: max(38 * s, 30), h: max(38 * s, 30)))
             if model.boot == .standby { PowerBeacon().frame(CGRect(cx: shC.x, cy: shC.y, w: shSz * 2.08, h: shSz * 2.08)) }
@@ -86,27 +86,153 @@ struct X2dScreen: View {
 struct X2dHud: View {
     @Environment(CameraModel.self) private var model
     var body: some View {
-        let r = model.readout, s = model.settings, lit = s.hdr == 1 || (s.hdr == 0 && model.hdrActive), mf = s.cam.focus != nil
-        VStack {
-            HStack(alignment: .top) {
-                Text("HDR").font(.ui(size: 10, weight: .heavy)).foregroundStyle(lit ? Color(hex: 0xFFC15E) : .white.opacity(s.hdr == 2 ? 0.7 : 0.66)).padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(lit ? Color(hex: 0x52FF9424) : .black.opacity(0.48))).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(lit ? Color(hex: 0xEEFFA438) : (s.hdr == 2 ? Color(hex: 0xFFFF5A4A) : .white.opacity(0.4))))
-                    .overlay { if s.hdr == 2 { HDROffSlash(x2d: true) } }
+        let r = model.readout, s = model.settings, mf = s.cam.focus != nil
+        ZStack {
+            // 原版 IlO1l：右侧俯仰尺、底部横滚尺，圆点随手机姿态走，到位后填白
+            PoseScales(roll: model.roll, pitch: model.pitch)
+            VStack {
+                HStack(alignment: .top) {
+                    // 原版 IlO1l 左上角是光线亮度：图标、四格信号和场景名，不是第二枚 HDR
+                    SceneMeter(tier: Self.lightTier(seconds: r.seconds, iso: r.iso, aperture: r.aperture))
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text("ISO \(r.iso > 0 ? String(Int(r.iso)) : "--")")
+                        HStack(spacing: 4) { Text(mf ? "MF" : "AF").padding(.horizontal, 4).background(RoundedRectangle(cornerRadius: 3).fill(mf ? .white : .clear)).foregroundStyle(mf ? .black : .white).overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.white)); if !mf { Text("C") } }
+                    }
+                }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text("ISO \(r.iso > 0 ? String(Int(r.iso)) : "--")")
-                    HStack(spacing: 4) { Text(mf ? "MF" : "AF").padding(.horizontal, 4).background(RoundedRectangle(cornerRadius: 3).fill(mf ? .white : .clear)).foregroundStyle(mf ? .black : .white).overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.white)); if !mf { Text("C") } }
+                HStack {
+                    Text(model.manual ? "M" : "P").fontWeight(.heavy)
+                    Text(s.cam.ev == 0 ? "0.0" : String(format: "%+.1f", s.cam.ev))
+                    Spacer(); Text(ShotText.aperture(Double(r.aperture))); Spacer(); Text(r.seconds > 0 ? ShotText.shutter(r.seconds) : "--"); Spacer()
+                    Text("[\(model.remaining)]")
                 }
             }
-            Spacer()
-            HStack {
-                Text(model.manual ? "M" : "P").fontWeight(.heavy)
-                Text(s.cam.ev == 0 ? "0.0" : String(format: "%+.1f", s.cam.ev))
-                Spacer(); Text(ShotText.aperture(Double(r.aperture))); Spacer(); Text(r.seconds > 0 ? ShotText.shutter(r.seconds) : "--"); Spacer()
-                Text("[\(model.remaining)]")
+            .font(.ui(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.white).shadow(color: .black.opacity(0.6), radius: 2).padding(.horizontal, 10).padding(.vertical, 8)
+        }
+    }
+
+    /// 与原版 l1I0 相同：按 EV 和 ISO 分成充足、适中、偏暗、暗光四档。
+    static func lightTier(seconds: Double, iso: Float, aperture: Float) -> Int {
+        guard seconds > 0, iso > 0 else { return -1 }
+        let n = Double(aperture > 0.5 ? aperture : 2), ev = log2((n * n) / seconds) - log2(Double(max(iso, 25)) / 100)
+        if ev >= 8.5 && iso <= 160 { return 0 }
+        if ev >= 5.5 && iso <= 380 { return 1 }
+        if ev >= 2.5 && iso <= 1500 { return 2 }
+        return 3
+    }
+}
+
+/// 取景框左上角的光线亮度格。格数：充足 4、适中 3、偏暗 2、暗光 1。
+struct SceneMeter: View {
+    var tier: Int
+    var body: some View {
+        if (0..<4).contains(tier) {
+            let tint = [Color(hex: 0xF3C45A), Color(hex: 0xE6E8EE), Theme.orange, Color(hex: 0xF59D45)][tier]
+            let lit = [4, 3, 2, 1][tier]
+            let name = [T("Đủ Sáng"), T("Sáng vừa"), T("Thiếu sáng nhẹ"), T("Tối")][tier]
+            HStack(spacing: 5) {
+                SceneGlyph(tier: tier, tint: tint).frame(width: 12, height: 12)
+                HStack(alignment: .bottom, spacing: 1.5) {
+                    ForEach(0..<4, id: \.self) { i in
+                        RoundedRectangle(cornerRadius: 0.8).fill(i < lit ? tint : .white.opacity(0.22))
+                            .frame(width: 2.2, height: 4.5 + CGFloat(i) * 1.6)
+                    }
+                }
+                Text(name).font(.ui(size: 9.8, weight: .semibold)).foregroundStyle(tier == 3 ? Color(hex: 0xFFD8BA) : Color(hex: 0xF5F5F7))
+            }
+            .padding(.horizontal, 7).frame(height: 20)
+            .background(Capsule().fill(Color(hex: 0x820B0B0F)))
+            .overlay(Capsule().strokeBorder(.white.opacity(0.26), lineWidth: 0.9))
+        }
+    }
+}
+
+struct SceneGlyph: View {
+    var tier: Int, tint: Color
+    var body: some View {
+        Canvas { ctx, size in
+            let c = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) / 2
+            let stroke = StrokeStyle(lineWidth: 1.1, lineCap: .round)
+            if tier == 0 {
+                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r * 0.44, y: c.y - r * 0.44, width: r * 0.88, height: r * 0.88)), with: .color(tint), style: stroke)
+                for i in 0..<8 {
+                    let a = Double(i) * .pi / 4
+                    var ray = Path()
+                    ray.move(to: CGPoint(x: c.x + CGFloat(cos(a)) * r * 0.68, y: c.y + CGFloat(sin(a)) * r * 0.68))
+                    ray.addLine(to: CGPoint(x: c.x + CGFloat(cos(a)) * r * 1.02, y: c.y + CGFloat(sin(a)) * r * 1.02))
+                    ctx.stroke(ray, with: .color(tint), style: stroke)
+                }
+            } else if tier == 1 {
+                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r * 0.82, y: c.y - r * 0.82, width: r * 1.64, height: r * 1.64)), with: .color(tint), style: stroke)
+                var half = Path()
+                half.addArc(center: c, radius: r * 0.82, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
+                half.closeSubpath()
+                ctx.fill(half, with: .color(tint))
+            } else if tier == 2 {
+                let base = c.y + r * 0.3
+                var line = Path(); line.move(to: CGPoint(x: c.x - r * 0.96, y: base)); line.addLine(to: CGPoint(x: c.x + r * 0.96, y: base))
+                ctx.stroke(line, with: .color(tint), style: stroke)
+                var arc = Path()
+                arc.addArc(center: CGPoint(x: c.x, y: base), radius: r * 0.56, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+                ctx.stroke(arc, with: .color(tint), style: stroke)
+            } else {
+                var moon = Path()
+                moon.addEllipse(in: CGRect(x: c.x - r * 0.7, y: c.y - r * 0.7, width: r * 1.4, height: r * 1.4))
+                moon.addEllipse(in: CGRect(x: c.x - r * 0.15, y: c.y - r * 0.95, width: r * 1.2, height: r * 1.2))
+                ctx.fill(moon, with: .color(tint), style: FillStyle(eoFill: true))
             }
         }
-        .font(.ui(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.white).shadow(color: .black.opacity(0.6), radius: 2).padding(.horizontal, 10).padding(.vertical, 8)
+    }
+}
+
+/// 原版 IlO1l 的两条姿态尺。右侧跟俯仰，底部跟横滚；±15° 铺满尺长，到位后圆点填白。
+struct PoseScales: View {
+    var roll: Float
+    var pitch: Float
+    @State private var rollLevel = false
+    @State private var pitchLevel = false
+    var body: some View {
+        Canvas { ctx, size in
+            let ink = Color.white.opacity(0.60)
+            let rx = size.width - 30, y0 = size.height * 0.32, y1 = size.height * 0.76, midY = (y0 + y1) / 2
+            let by = size.height - 46, x0 = size.width * 0.30, x1 = size.width * 0.70, midX = (x0 + x1) / 2
+            stroke(ctx, CGPoint(x: rx, y: y0), CGPoint(x: rx, y: y1), ink)
+            stroke(ctx, CGPoint(x: x0, y: by), CGPoint(x: x1, y: by), ink)
+            stroke(ctx, CGPoint(x: rx - 5, y: midY), CGPoint(x: rx + 5, y: midY), ink)
+            stroke(ctx, CGPoint(x: midX, y: by - 5), CGPoint(x: midX, y: by + 5), ink)
+            for sign: CGFloat in [-1, 1] {
+                let y = midY + (y1 - y0) * sign / 4
+                stroke(ctx, CGPoint(x: rx - 3, y: y), CGPoint(x: rx + 3, y: y), ink)
+                let x = midX + (x1 - x0) * sign / 4
+                stroke(ctx, CGPoint(x: x, y: by - 3), CGPoint(x: x, y: by + 3), ink)
+            }
+            let pn = CGFloat(clamp(pitch / 15, -1, 1)), rn = CGFloat(clamp(roll / 15, -1, 1))
+            bubble(ctx, CGPoint(x: rx, y: midY - (y1 - y0) * pn / 2), 8, pitchLevel)
+            bubble(ctx, CGPoint(x: midX + (x1 - x0) * rn / 2, y: by), 9, rollLevel)
+        }
+        .shadow(color: .black.opacity(0.55), radius: 2.5, y: 1)
+        .allowsHitTesting(false)
+        .onAppear { settle() }
+        .onChange(of: roll) { _, _ in settle() }
+        .onChange(of: pitch) { _, _ in settle() }
+    }
+
+    /// 原版带迟滞：未到位要进到 1.2° 以内，到位后放到 2° 才松开。
+    private func settle() {
+        rollLevel = abs(roll) < (rollLevel ? 2 : 1.2)
+        pitchLevel = abs(pitch) < (pitchLevel ? 2 : 1.2)
+    }
+
+    private func stroke(_ ctx: GraphicsContext, _ a: CGPoint, _ b: CGPoint, _ color: Color) {
+        var p = Path(); p.move(to: a); p.addLine(to: b)
+        ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+    }
+
+    private func bubble(_ ctx: GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ level: Bool) {
+        let box = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
+        ctx.fill(Path(ellipseIn: box), with: .color(level ? .white : Color(hex: 0xCC000000)))
+        ctx.stroke(Path(ellipseIn: box), with: .color(.white), lineWidth: 1.7)
     }
 }
 
@@ -204,28 +330,97 @@ struct X2dKey: View {
     }
 }
 
-/// 拨盘：左右拖动，每 16° 一档；双击归零。调曝光补偿或手动对焦。
+/// 拨盘：原版 IlO00。默认 EV；左右拖动每 16° 一档，盘心实时显示当前值；双击归零。
 struct Dial: View {
     @Environment(CameraModel.self) private var model
     @State private var rot: CGFloat = 0
     @State private var acc: CGFloat = 0
     @State private var last: CGFloat?
+    @State private var pressed = false
     var body: some View {
         GeometryReader { g in
-            ZStack {
-                Capsule().fill(LinearGradient(colors: [0x333234, 0x454446, 0x2A292B].map { Color(hex: $0) }, startPoint: .top, endPoint: .bottom))
-                HStack(spacing: 6) { ForEach(0..<28, id: \.self) { _ in Rectangle().fill(.black.opacity(0.55)).frame(width: 1.5) } }.offset(x: rot.truncatingRemainder(dividingBy: 7.5)).clipShape(Capsule()).padding(.vertical, 4)
-                LinearGradient(stops: [.init(color: .black.opacity(0.9), location: 0), .init(color: .clear, location: 0.22), .init(color: .clear, location: 0.78), .init(color: .black.opacity(0.9), location: 1)], startPoint: .leading, endPoint: .trailing).clipShape(Capsule())
-                Text(model.settings.dialFocus ? "MF" : (model.settings.cam.ev == 0 ? "EV 0.0" : String(format: "EV %+.1f", model.settings.cam.ev))).font(.ui(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(.white.opacity(0.85)).offset(y: -g.size.height * 0.85)
-            }
-            .contentShape(Capsule())
-            .gesture(DragGesture(minimumDistance: 1).onChanged { v in
-                let d = v.translation.width - (last ?? 0); last = v.translation.width; rot += d
-                acc += d / g.size.width * 180
-                while abs(acc) >= 16 { let st = acc > 0 ? 1 : -1; model.dial(st); acc -= CGFloat(st) * 16 }
-            }.onEnded { _ in last = nil; acc = 0 })
-            .onTapGesture(count: 2) { model.resetDial() }
+            Canvas { ctx, size in paint(&ctx, size) }
+                .scaleEffect(pressed ? 0.98 : 1)
+                .shadow(color: .black.opacity(0.53), radius: 3, y: 1.5)
+                .contentShape(Capsule())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                    pressed = true
+                    let d = v.translation.width - (last ?? v.translation.width)
+                    last = v.translation.width
+                    rot += d / max(g.size.width, 1) * 180
+                    acc += d / max(g.size.width, 1) * 180
+                    while abs(acc) >= 16 { let st = acc > 0 ? 1 : -1; model.dial(st); acc -= CGFloat(st) * 16 }
+                }.onEnded { _ in pressed = false; last = nil; acc = 0 })
+                .onTapGesture(count: 2) { model.resetDial() }
         }
+    }
+
+    /// 盘心读数。EV 与原版相同：0 显示 0.0，其余带正负号；MF 显示 AF 或当前对焦位置。
+    private var readout: (label: String, value: String) {
+        if model.settings.dialFocus {
+            guard let f = model.settings.cam.focus else { return ("MF", "AF") }
+            return ("MF", f >= 0.99 ? "∞" : String(format: "%.2f", f))
+        }
+        let ev = model.settings.cam.ev
+        return ("EV", ev == 0 ? "0.0" : String(format: "%+.1f", ev))
+    }
+
+    /// 按原版 IlO00 重画：竖向金属渐变、圆柱白槽、两侧暗角、盘心读数胶囊和顶部橙三角。
+    private func paint(_ ctx: inout GraphicsContext, _ size: CGSize) {
+        let u = size.height / 38
+        let rect = CGRect(x: 1.5 * u, y: 1.5 * u, width: size.width - 3 * u, height: size.height - 3 * u)
+        let radius = rect.height / 2, cx = rect.midX, half = rect.width / 2 - 9 * u
+        let capsule = Path(roundedRect: rect, cornerRadius: radius)
+        ctx.fill(capsule, with: .linearGradient(Gradient(stops: [
+            .init(color: Color(hex: 0x333234), location: 0),
+            .init(color: Color(hex: 0x454446), location: 0.45),
+            .init(color: Color(hex: 0x2A292B), location: 1)
+        ]), startPoint: CGPoint(x: cx, y: rect.minY), endPoint: CGPoint(x: cx, y: rect.maxY)))
+        ctx.drawLayer { layer in
+            layer.clip(to: capsule)
+            var angle = ((rot.truncatingRemainder(dividingBy: 8) + 8).truncatingRemainder(dividingBy: 8)) - 90
+            while angle < 90 {
+                let rad = Double(angle) * .pi / 180, face = CGFloat(cos(rad))
+                if face > 0.08 {
+                    let x = CGFloat(sin(rad)) * half + cx
+                    let alpha = min(255, max(0, pow(face, 1.25) * 195 + 60)) / 255
+                    let inset = (1 - face) * 3.5 * u + 5 * u
+                    var flute = Path()
+                    flute.move(to: CGPoint(x: x, y: rect.minY + inset))
+                    flute.addLine(to: CGPoint(x: x, y: rect.maxY - inset))
+                    layer.stroke(flute, with: .color(.white.opacity(alpha)), style: StrokeStyle(lineWidth: max(face, 0.2) * 3.3 * u, lineCap: .round))
+                }
+                angle += 8
+            }
+            layer.fill(Path(rect), with: .linearGradient(Gradient(stops: [
+                .init(color: .black.opacity(0.90), location: 0), .init(color: .clear, location: 0.22),
+                .init(color: .clear, location: 0.78), .init(color: .black.opacity(0.90), location: 1)
+            ]), startPoint: CGPoint(x: rect.minX, y: rect.midY), endPoint: CGPoint(x: rect.maxX, y: rect.midY)))
+            layer.fill(Path(rect), with: .linearGradient(Gradient(stops: [
+                .init(color: .white.opacity(0), location: 0), .init(color: .white.opacity(0.15), location: 0.5), .init(color: .white.opacity(0), location: 1)
+            ]), startPoint: CGPoint(x: rect.minX + rect.width * 0.30, y: rect.midY), endPoint: CGPoint(x: rect.minX + rect.width * 0.48, y: rect.midY)))
+        }
+        ctx.stroke(capsule, with: .color(Color(hex: 0x171618)), lineWidth: 1.2 * u)
+        let inner = rect.insetBy(dx: 1.4 * u, dy: 1.4 * u)
+        ctx.stroke(Path(roundedRect: inner, cornerRadius: inner.height / 2), with: .color(pressed ? Theme.orange : .white.opacity(0.25)), lineWidth: 0.8 * u)
+
+        let mark = readout
+        let label = ctx.resolve(Text(mark.label).font(.ui(size: 10.5 * u, weight: .bold)).tracking(0.84 * u).foregroundStyle(.white))
+        let value = ctx.resolve(Text(mark.value).font(.ui(size: 10 * u).monospacedDigit()).foregroundStyle(Theme.orange))
+        let lw = label.measure(in: CGSize(width: 80, height: 24)).width, vw = value.measure(in: CGSize(width: 80, height: 24)).width
+        let pillW = 18 * u + lw + vw + 6 * u
+        let pill = CGRect(x: cx - pillW / 2, y: rect.midY - 10 * u, width: pillW, height: 20 * u)
+        ctx.fill(Path(roundedRect: pill, cornerRadius: 10 * u), with: .color(Color(hex: 0xEE0B0B0C)))
+        ctx.stroke(Path(roundedRect: pill, cornerRadius: 10 * u), with: .color(pressed ? Theme.orange : .white.opacity(0.20)), lineWidth: 0.8 * u)
+        ctx.draw(label, at: CGPoint(x: pill.minX + 9 * u, y: pill.midY), anchor: .leading)
+        ctx.draw(value, at: CGPoint(x: pill.minX + 9 * u + lw + 6 * u, y: pill.midY), anchor: .leading)
+
+        var tip = Path()
+        tip.move(to: CGPoint(x: cx - 4 * u, y: rect.minY + 0.5 * u))
+        tip.addLine(to: CGPoint(x: cx + 4 * u, y: rect.minY + 0.5 * u))
+        tip.addLine(to: CGPoint(x: cx, y: rect.minY + 5.5 * u))
+        tip.closeSubpath()
+        ctx.fill(tip, with: .color(Theme.orange))
     }
 }
 
@@ -234,7 +429,7 @@ struct DialSwitch: View {
     @Environment(CameraModel.self) private var model
     var body: some View {
         let mf = model.settings.dialFocus
-        Button { model.settings.dialFocus.toggle(); Haptics.tick(); model.say(mf ? "拨盘：曝光补偿" : "拨盘：手动对焦") } label: {
+        Button { model.settings.dialFocus.toggle(); Haptics.tick(); model.say(mf ? T("拨盘：曝光补偿") : T("拨盘：手动对焦")) } label: {
             ZStack { Circle().fill(LinearGradient(colors: [Color(hex: 0x5D5C60), Color(hex: 0x39383B)], startPoint: .top, endPoint: .bottom)); Circle().fill(Color(hex: 0x141315)).padding(4); Circle().fill(mf ? Color(hex: 0xFF3B30) : Color(hex: 0x9A1B1B)).frame(width: 6, height: 6) }
         }.pressable()
     }

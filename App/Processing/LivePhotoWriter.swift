@@ -55,7 +55,7 @@ enum LivePhotoWriter {
         let metaAdaptor = AVAssetWriterInputMetadataAdaptor(assetWriterInput: metaInput)
         writer.add(metaInput)
 
-        guard reader.startReading(), writer.startWriting() else { throw Failure.writer(writer.error?.localizedDescription ?? "无法开始写入") }
+        guard reader.startReading(), writer.startWriting() else { throw Failure.writer(writer.error?.localizedDescription ?? T("无法开始写入")) }
         writer.startSession(atSourceTime: .zero)
 
         let still = AVMutableMetadataItem()
@@ -69,7 +69,7 @@ enum LivePhotoWriter {
 
         while let sample = rOut.copyNextSampleBuffer() {
             while !input.isReadyForMoreMediaData {
-                if writer.status == .failed { throw Failure.writer(writer.error?.localizedDescription ?? "写入中断") }
+                if writer.status == .failed { throw Failure.writer(writer.error?.localizedDescription ?? T("写入中断")) }
                 try await Task.sleep(for: .milliseconds(4))
             }
             guard let px = CMSampleBufferGetImageBuffer(sample), let pool = adaptor.pixelBufferPool else { continue }
@@ -84,7 +84,7 @@ enum LivePhotoWriter {
         }
         input.markAsFinished()
         await writer.finishWriting()
-        guard writer.status == .completed else { throw Failure.writer(writer.error?.localizedDescription ?? "写入失败") }
+        guard writer.status == .completed else { throw Failure.writer(writer.error?.localizedDescription ?? T("写入失败")) }
         return out
     }
 

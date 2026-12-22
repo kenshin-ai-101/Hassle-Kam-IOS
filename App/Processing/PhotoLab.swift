@@ -58,7 +58,7 @@ final class PhotoLab: @unchecked Sendable {
         var items = [PhotoSaver.Item(photo: data, raw: j.dng, liveMovie: movie, date: j.date)]
         if s.keepOriginal, let o = j.original { items.append(.init(photo: o, raw: nil, liveMovie: nil, date: j.date)) }
         try await PhotoSaver.save(items)
-        let note = j.liveMovie != nil && movie == nil ? tr("Live Art không có trong ảnh này: {0}", "视频处理失败") : r.note
+        let note = j.liveMovie != nil && movie == nil ? tr("Live Art không có trong ảnh này: {0}", T("视频处理失败")) : r.note
         // 看图页“保存相框照片”需要无框底图；已带框时不需要
         var keep: String?
         if style == nil { let p = Scratch.file("bgra"); if (try? FrameStore.write(r.bitmap, to: p)) != nil { keep = p } }

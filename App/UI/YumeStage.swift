@@ -117,7 +117,7 @@ struct HoldToStart: View {
                     withAnimation(.timingCurve(0.15, 0.85, 0.35, 1, duration: 0.26)) { leaving = true }
                     Task { try? await Task.sleep(for: .milliseconds(260)); done() }
                 }
-                Text("长按以启动").font(.ui(size: 14, weight: .medium)).tracking(14 * 0.04).foregroundStyle(Color(hex: 0xB8B8C2)).padding(.top, 10)
+                Text(T("长按以启动")).font(.ui(size: 14, weight: .medium)).tracking(14 * 0.04).foregroundStyle(Color(hex: 0xB8B8C2)).padding(.top, 10)
             }
         }
         .opacity(leaving ? 0 : 1).scaleEffect(leaving ? 0.92 : 1)
@@ -255,7 +255,7 @@ struct YumeStage: View {
 
     private var greetingUI: some View {
         ZStack {
-            (Text("你好，摄影师") + Text("。").foregroundColor(argb(greetDot ? 255 : 0, 0xE82828)))
+            (Text(T("你好，摄影师")) + Text("。").foregroundColor(argb(greetDot ? 255 : 0, 0xE82828)))
                 .font(.ui(size: 26, weight: .bold)).foregroundStyle(.white).multilineTextAlignment(.center).lineSpacing(4).lineLimit(2)
                 .shadow(color: Color(hex: 0xE0000000), radius: 7, x: 0, y: 2)
                 .opacity(greetIn ? 1 : 0).offset(y: greetSettled ? 0 : greetIn ? 14 : 24)

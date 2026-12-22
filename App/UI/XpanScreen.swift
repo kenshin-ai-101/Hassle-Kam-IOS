@@ -136,7 +136,7 @@ struct MenuPill: View {
         }.pressable()
     }
 }
-struct NewBadge: View { var body: some View { Text("新").font(.ui(size: 7, weight: .bold)).foregroundStyle(.white).frame(width: 24, height: 11).background(Capsule().fill(Color(hex: 0xE82828))) } }
+struct NewBadge: View { var body: some View { Text(T("新")).font(.ui(size: 7, weight: .bold)).foregroundStyle(.white).frame(width: 24, height: 11).background(Capsule().fill(Color(hex: 0xE82828))) } }
 
 /// LUT 按钮：切换到 LUT 列表；没有 LUT 时直接打开导入。
 struct LUTKey: View {
