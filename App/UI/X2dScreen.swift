@@ -44,14 +44,14 @@ struct X2dScreen: View {
             X2dFilterChrome(card: card, pad: pad, colors: c).frame(width: w, height: h)
 
             // 机身左侧：设置、闪光灯、HDR
-            SideKey(symbol: "gearshape.fill", colors: c) { model.sheet = .settings }.frame(CGRect(cx: px(42), cy: py(91), w: hit, h: 78 * s))
-            SideKey(symbol: ["bolt.slash.fill", "bolt.fill", "bolt.circle.fill"][model.settings.flash], colors: c, tint: model.settings.flash > 0 ? Theme.orange : nil) { model.cycleFlash() }.frame(CGRect(cx: px(42), cy: py(157), w: hit, h: max(30 * s, 30)))
+            SideKey(kind: .gear, colors: c) { model.sheet = .settings }.frame(CGRect(cx: px(42), cy: py(91), w: hit, h: 78 * s))
+            SideKey(kind: .flash(model.settings.flash), colors: c) { model.cycleFlash() }.frame(CGRect(cx: px(42), cy: py(157), w: hit, h: max(30 * s, 30)))
             HDRButton(x2d: true).frame(CGRect(cx: px(42), cy: py(363), w: hit, h: 78 * s))
             // 屏幕右侧四个键
-            X2dKey(colors: c, active: model.panel == .filters && !model.lutMode) { Image(systemName: "camera.filters") } action: { model.toggleFilters() }.frame(CGRect(cx: kx, cy: py(89.5), w: keyW, h: kh))
-            X2dKey(colors: c, active: model.panel == .edit) { Image(systemName: "slider.horizontal.3") } action: { model.panel = model.panel == .edit ? nil : .edit }.frame(CGRect(cx: kx, cy: py(181.5), w: keyW, h: kh))
+            X2dKey(colors: c, active: model.panel == .filters && !model.lutMode, icon: .filters) { model.toggleFilters() }.frame(CGRect(cx: kx, cy: py(89.5), w: keyW, h: kh))
+            X2dKey(colors: c, active: model.panel == .edit, icon: .edit) { model.panel = model.panel == .edit ? nil : .edit }.frame(CGRect(cx: kx, cy: py(181.5), w: keyW, h: kh))
             Thumb(round: false).frame(CGRect(cx: kx, cy: py(273) - 8, w: keyW - 7, h: keyW - 7))
-            X2dKey(colors: c, active: false) { Text("X2D II").font(.ui(size: 9, weight: .heavy)).fixedSize().rotationEffect(.degrees(-90)) } action: { model.sheet = .capture }.frame(CGRect(cx: kx, cy: py(364.5), w: keyW, h: kh))
+            X2dKey(colors: c, active: false, icon: .body) { model.sheet = .capture }.frame(CGRect(cx: kx, cy: py(364.5), w: keyW, h: kh))
                 .overlay { if let t = model.started, model.developing > 0 { ProcTimer(start: t).rotationEffect(.degrees(-90)).frame(width: kh, height: keyW).position(x: kx, y: py(364.5)) } }
             // 手柄：LUT、拨盘、光圈、模式、镜头、拨盘开关、快门、滤镜卡
             LUTKey(round: true).frame(CGRect(cx: px(674 + extra / 2), cy: py(90), w: lutD, h: lutD))
@@ -59,8 +59,9 @@ struct X2dScreen: View {
             StarButton().frame(CGRect(cx: px(951 + extra / 2), cy: py(90), w: lutD, h: lutD))
             ModeButton(colors: c).frame(CGRect(cx: px(gripMid + 110) - 62 * s, cy: py(117) + max(28 * s, 26) / 2, w: 124 * s, h: max(28 * s, 26)))
             let n = CGFloat(max(1, model.stops.count)), top = py(90) + lutD / 2 + 14 * s, bot = max(grip.maxY - 18 * s, top + 72 * s)
-            let sc = min(40 * s / 33, max(0.55, (bot - top - 12) / (n * 33 + (n - 1) * 9))), ph = n * 33 * sc + (n - 1) * 9 * sc + 12 * sc
-            LensPicker(scale: sc, millimeters: true).frame(CGRect(cx: px(707.5), cy: n >= 4 ? (top + bot) / 2 : clamp(py(244), top + ph / 2, max(bot - ph / 2, top + ph / 2)), w: 45 * sc, h: ph))
+            let sc = min(40 * s / 33, max(0.55, (bot - top - 12) / (n * 33 + (n - 1) * 9)))
+            let side = max(44, 33 * sc), pickW = side + 12 * sc, pickH = n * side + (n - 1) * 9 * sc + 12 * sc
+            LensPicker(scale: sc, millimeters: true).frame(CGRect(cx: px(707.5), cy: n >= 4 ? (top + bot) / 2 : clamp(py(244), top + pickH / 2, max(bot - pickH / 2, top + pickH / 2)), w: pickW, h: pickH))
             DialSwitch().frame(CGRect(cx: px(823.5 + extra), cy: py(275), w: max(38 * s, 30), h: max(38 * s, 30)))
             if model.boot == .standby { PowerBeacon().frame(CGRect(cx: shC.x, cy: shC.y, w: shSz * 2.08, h: shSz * 2.08)) }
             if model.settings.timer { TimerLever(hub: shSz * 0.92 * 0.30).position(shC) }
@@ -109,31 +110,97 @@ struct X2dHud: View {
     }
 }
 
+/// 机身左侧键。原版 Il0IO：竖向胶囊、对角渐变、内圈细亮边；齿轮八齿，闪光灯按关 / 开 / 常亮三种画法。
 struct SideKey: View {
-    var symbol: String
+    enum Kind { case gear, flash(Int) }
+    var kind: Kind
     var colors: Theme.X2D
-    var tint: Color? = nil
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            ZStack { Capsule().fill(LinearGradient(colors: colors.side, startPoint: .top, endPoint: .bottom)).padding(.horizontal, 2); Capsule().fill(colors.sideFace).padding(5); Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(tint ?? Color(hex: 0xEDEDEF)) }
-        }.pressable()
+            Canvas { ctx, size in
+                let inset: CGFloat = 1, r = CGRect(x: inset, y: inset, width: size.width - inset * 2, height: size.height - inset * 2)
+                let rad = min(r.width, r.height) / 2
+                let shape = Path(roundedRect: r, cornerRadius: rad)
+                ctx.fill(shape, with: .linearGradient(Gradient(colors: colors.side), startPoint: CGPoint(x: r.minX, y: r.minY), endPoint: CGPoint(x: r.maxX, y: r.maxY)))
+                ctx.stroke(shape, with: .color(Color(hex: 0xFF121213)), lineWidth: 1.2)
+                ctx.stroke(Path(roundedRect: r.insetBy(dx: 1.6, dy: 1.6), cornerRadius: max(0, rad - 1.6)), with: .color(.white.opacity(0.27)), lineWidth: 0.8)
+                let cx = size.width / 2, cy = size.height / 2, arm = min(r.width, r.height) * 0.3
+                switch kind {
+                case .gear:
+                    ctx.stroke(Path(ellipseIn: CGRect(x: cx - arm * 0.55, y: cy - arm * 0.55, width: arm * 1.1, height: arm * 1.1)), with: .color(Color(hex: 0xEDEDEF)), lineWidth: 1.6)
+                    for i in 0..<8 {
+                        let a = Double(i) * .pi / 4, c = CGFloat(cos(a)), s = CGFloat(sin(a))
+                        var tooth = Path()
+                        tooth.move(to: CGPoint(x: cx + c * arm * 0.82, y: cy + s * arm * 0.82))
+                        tooth.addLine(to: CGPoint(x: cx + c * arm * 1.1, y: cy + s * arm * 1.1))
+                        ctx.stroke(tooth, with: .color(Color(hex: 0xEDEDEF)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                    }
+                case .flash(let mode):
+                    var bolt = Path()
+                    let h = arm * 1.2
+                    bolt.move(to: CGPoint(x: cx + arm * 0.18, y: cy - h))
+                    bolt.addLine(to: CGPoint(x: cx - arm * 0.62, y: cy + arm * 0.15))
+                    bolt.addLine(to: CGPoint(x: cx - arm * 0.04, y: cy + arm * 0.15))
+                    bolt.addLine(to: CGPoint(x: cx - arm * 0.2, y: cy + h))
+                    bolt.addLine(to: CGPoint(x: cx + arm * 0.66, y: cy - arm * 0.3))
+                    bolt.addLine(to: CGPoint(x: cx + arm * 0.04, y: cy - arm * 0.3))
+                    bolt.closeSubpath()
+                    if mode == 0 {
+                        ctx.stroke(bolt, with: .color(Color(hex: 0xEDEDEF)), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
+                        var slash = Path(); slash.move(to: CGPoint(x: cx - arm * 0.95, y: cy - arm)); slash.addLine(to: CGPoint(x: cx + arm * 0.95, y: cy + arm))
+                        ctx.stroke(slash, with: .color(Color(hex: 0xEDEDEF)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                    } else {
+                        ctx.fill(bolt, with: .color(Theme.orange))
+                        if mode == 2 { ctx.stroke(Path(ellipseIn: CGRect(x: cx - arm * 1.5, y: cy - arm * 1.5, width: arm * 3, height: arm * 3)), with: .color(Theme.orange), lineWidth: 1.2) }
+                    }
+                }
+            }
+        }.pressable(0.9)
     }
 }
 
-struct X2dKey<L: View>: View {
+/// 屏幕右侧键。原版 IlO1O：圆角 8、竖向渐变、顶上一道细亮线，按下或选中时描边和图形变橙。
+struct X2dKey: View {
+    enum Icon { case filters, edit, body }
     var colors: Theme.X2D
     var active: Bool
-    @ViewBuilder var label: () -> L
+    var icon: Icon
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 7).fill(LinearGradient(colors: colors.key, startPoint: .top, endPoint: .bottom)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.19)))
-                RoundedRectangle(cornerRadius: 5).fill(active ? Theme.orange : Color(hex: 0x2B2A2B)).padding(4)
-                label().font(.ui(size: 13)).foregroundStyle(active ? .white : Color(hex: 0xE8E8EA))
+            Canvas { ctx, size in
+                let r = CGRect(x: 1, y: 1, width: size.width - 2, height: size.height - 2)
+                let shape = Path(roundedRect: r, cornerRadius: 8)
+                ctx.fill(shape, with: .linearGradient(Gradient(colors: colors.key), startPoint: CGPoint(x: r.midX, y: r.minY), endPoint: CGPoint(x: r.midX, y: r.maxY)))
+                var hi = Path(); hi.move(to: CGPoint(x: r.minX + 8, y: r.minY + 1.6)); hi.addLine(to: CGPoint(x: r.maxX - 8, y: r.minY + 1.6))
+                ctx.stroke(hi, with: .color(.white.opacity(0.19)), lineWidth: 1)
+                ctx.stroke(shape, with: .color(active ? Theme.orange : Color(hex: 0x2B2A2B)), lineWidth: 1.1)
+                let ink = active ? Theme.orange : Color(hex: 0xE8E8EA)
+                let cx = size.width / 2, cy = size.height / 2
+                switch icon {
+                case .filters:
+                    let rad: CGFloat = 5.4, dx = rad * 0.72, dy = rad * 0.5 + cy
+                    for p in [CGPoint(x: cx - dx, y: dy), CGPoint(x: cx + dx, y: dy), CGPoint(x: cx, y: cy - rad * 0.78)] {
+                        ctx.stroke(Path(ellipseIn: CGRect(x: p.x - rad, y: p.y - rad, width: rad * 2, height: rad * 2)), with: .color(ink), lineWidth: 1.6)
+                    }
+                case .edit:
+                    let knobs: [CGFloat] = [-3, 4, -1]
+                    for i in 0..<3 {
+                        let y = cy + CGFloat(i - 1) * 7
+                        var line = Path(); line.move(to: CGPoint(x: cx - 8.5, y: y)); line.addLine(to: CGPoint(x: cx + 8.5, y: y))
+                        ctx.stroke(line, with: .color(ink), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                        ctx.fill(Path(ellipseIn: CGRect(x: cx + knobs[i] - 2.4, y: y - 2.4, width: 4.8, height: 4.8)), with: .color(ink))
+                    }
+                case .body:
+                    ctx.drawLayer { layer in
+                        layer.translateBy(x: cx, y: cy)
+                        layer.rotate(by: .degrees(-90))
+                        layer.draw(Text("X2D II").font(.ui(size: 11.5, weight: .bold)).italic().foregroundStyle(Theme.orange).tracking(1.1), at: .zero)
+                    }
+                }
             }
-        }.pressable(0.95)
+        }.pressable(0.92)
     }
 }
 
@@ -206,15 +273,27 @@ struct FilterCard: View {
     var body: some View {
         let sw = Filters.swatch(model.settings.look)
         Button { model.toggleFilterList() } label: {
+            // 原版 IlO01：左侧一条竖向渐变色带，中间滤镜名和说明，右侧箭头随列表展开转到朝上
             HStack(spacing: 8) {
-                ZStack { ForEach(sw.indices, id: \.self) { i in Circle().fill(Color(.sRGB, red: sw[i].0, green: sw[i].1, blue: sw[i].2)).frame(width: 14, height: 14).offset(x: CGFloat(i) * 8 - 4) } }.frame(width: 24)
-                VStack(alignment: .leading, spacing: 1) { Text(model.filterName).font(.ui(size: 12, weight: .bold)).lineLimit(1); Text(model.lutName != nil ? "LUT" : model.settings.presetID != nil ? T("Của tôi") : Filters.caption(model.settings.look.filter)).font(.ui(size: 9.5)).opacity(0.6).lineLimit(1) }
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(LinearGradient(colors: sw.map { Color(.sRGB, red: $0.0, green: $0.1, blue: $0.2) }, startPoint: .top, endPoint: .bottom))
+                    .frame(width: 4)
+                    .padding(.vertical, 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.filterName).font(.ui(size: 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(model.lutName != nil ? "LUT" : model.settings.presetID != nil ? T("Của tôi") : Filters.caption(model.settings.look.filter)).font(.ui(size: 11.5)).foregroundStyle(Theme.orange).lineLimit(1).minimumScaleFactor(0.7)
+                }
                 Spacer(minLength: 0)
+                Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 6, y: 6.5)); p.addLine(to: CGPoint(x: 12, y: 0)) }
+                    .stroke(.white, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                    .frame(width: 12, height: 7)
+                    .rotationEffect(.degrees(model.filterListOpen ? 180 : 0))
             }
-            .foregroundStyle(.white).padding(.horizontal, 10).frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 10).fill(colors.popup)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(model.panel == .filters ? Theme.orange : colors.popupEdge))
+            .foregroundStyle(.white).padding(.horizontal, 11).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 13).fill(colors.popup).shadow(color: .black.opacity(0.55), radius: 4, y: 2))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Theme.orange, lineWidth: 1.6))
             .overlay(alignment: .topTrailing) { if !model.settings.seenVivoFilm { NewBadge().offset(x: 4, y: -4) } }
-        }.pressable(0.97)
+        }.pressable(0.96)
     }
 }
 

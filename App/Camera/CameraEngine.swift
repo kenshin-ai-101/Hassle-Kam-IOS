@@ -48,6 +48,8 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     private var receivers: [Int64: PhotoReceiver] = [:]
     private var previewAngle: CGFloat = 0
     private var configured = false
+    private let rawLock = NSLock()
+    private var bayerReady = false
 
     /// 在 videoQueue 上回调。
     var onFrame: ((CVPixelBuffer) -> Void)?
@@ -89,7 +91,9 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     func start(stop: ZoomStop, live: Bool) async throws {
         try await onQueue { [self] in
             if !configured { try configure(stop, live: live) } else { try switchInput(stop); photoOutput.isLivePhotoCaptureEnabled = live && photoOutput.isLivePhotoCaptureSupported }
+            if photoOutput.isAppleProRAWSupported, !photoOutput.isAppleProRAWEnabled { photoOutput.isAppleProRAWEnabled = true }
             if !session.isRunning { session.startRunning() }
+            refreshRaw()
         }
     }
 
@@ -107,6 +111,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         guard session.canAddOutput(videoOutput) else { throw CameraError.cannotConfigure }
         session.addOutput(videoOutput)
         photoOutput.maxPhotoQualityPrioritization = .quality
+        if photoOutput.isAppleProRAWSupported { photoOutput.isAppleProRAWEnabled = true }
         photoOutput.isLivePhotoCaptureEnabled = live && photoOutput.isLivePhotoCaptureSupported
         if photoOutput.isResponsiveCaptureSupported { photoOutput.isResponsiveCaptureEnabled = true }
         configured = true
@@ -153,7 +158,16 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     private func applyPhotoDimensions() {
         guard let d = input?.device else { return }
-        photoOutput.maxPhotoDimensions = Self.dimensions(d, upTo: Self.pixels)
+        // 输出必须开到该格式的最大尺寸，Bayer 才会出现在可用列表里。单张 JPEG 仍按下面的常规尺寸请求。
+        let all = d.activeFormat.supportedMaxPhotoDimensions
+        if let full = all.max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
+            photoOutput.maxPhotoDimensions = full
+        }
+    }
+
+    private func refreshRaw() {
+        let ok = photoOutput.availableRawPhotoPixelFormatTypes.contains { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }
+        rawLock.lock(); bayerReady = ok; rawLock.unlock()
     }
 
     /// 参考项目按镜头的常规成片尺寸（约 1200 万像素）取帧，HQ 和 UP 的大图由合成得到。
@@ -270,7 +284,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     func horizontalFOV() -> Double { Double(input?.device.activeFormat.videoFieldOfView ?? 65) }
     var maxBracket: Int { photoOutput.maxBracketedCapturePhotoCount }
     var hasFlash: Bool { input?.device.hasFlash ?? false }
-    var supportsRAW: Bool { photoOutput.availableRawPhotoPixelFormatTypes.contains { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) } }
+    var supportsRAW: Bool { rawLock.lock(); defer { rawLock.unlock() }; return bayerReady }
     var supportsLive: Bool { photoOutput.isLivePhotoCaptureSupported }
 
     // MARK: 拍摄
@@ -320,11 +334,11 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             if let bayer {
                 s = AVCapturePhotoSettings(rawPixelFormatType: bayer, processedFormat: format)
                 s.photoQualityPrioritization = .speed      // Bayer RAW 只允许速度优先
-                s.maxPhotoDimensions = small
+                s.maxPhotoDimensions = photoOutput.maxPhotoDimensions
             } else {
                 s = AVCapturePhotoSettings(format: format)
                 s.photoQualityPrioritization = speed ? .speed : .quality
-                s.maxPhotoDimensions = speed ? small : photoOutput.maxPhotoDimensions
+                s.maxPhotoDimensions = small
                 if live, photoOutput.isLivePhotoCaptureEnabled {
                     s.livePhotoMovieFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("live-\(UUID().uuidString).mov")
                 }
@@ -364,12 +378,12 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             let b = AVCapturePhotoBracketSettings(rawPixelFormatType: bayer, processedFormat: format, bracketedSettings: steps)
             b.isLensStabilizationEnabled = photoOutput.isLensStabilizationDuringBracketedCaptureSupported
             b.photoQualityPrioritization = .speed
-            b.maxPhotoDimensions = small
+            b.maxPhotoDimensions = photoOutput.maxPhotoDimensions
             s = b
         case .processed:
             s = AVCapturePhotoSettings(format: format)
             s.photoQualityPrioritization = .quality
-            s.maxPhotoDimensions = photoOutput.maxPhotoDimensions
+            s.maxPhotoDimensions = small
         case .stackFrame:
             s = AVCapturePhotoSettings(format: format)
             s.photoQualityPrioritization = .speed

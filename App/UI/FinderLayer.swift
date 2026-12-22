@@ -13,7 +13,7 @@ struct FinderLayer: View {
                 if let d = model.doubleOverlay { Image(uiImage: d).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped().opacity(0.42).allowsHitTesting(false) }
                 if model.settings.grid { Grid3().allowsHitTesting(false) }
                 if model.boot == .off { Level(roll: model.roll).allowsHitTesting(false) }
-                if let p = model.focusMark { FocusBox(focusing: model.readout.isFocusing).position(x: p.x * size.width, y: p.y * size.height).allowsHitTesting(false) }
+                if let p = model.focusMark { FocusBox(focusing: model.readout.isFocusing, span: min(size.width, size.height)).position(x: p.x * size.width, y: p.y * size.height).allowsHitTesting(false) }
                 ShutterFx(count: model.fx, curtain: model.settings.captureFx == 1).allowsHitTesting(false)
                 if model.stack != nil || (model.mode.isHQ && model.isCapturing) || model.developing > 0 { CaptureFx().allowsHitTesting(false) }
                 if model.mode == .pano { PanoOverlay() }
@@ -24,7 +24,6 @@ struct FinderLayer: View {
                     LunaIdlePill().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: model.isX2D ? .bottomTrailing : .top)
                         .padding(model.isX2D ? EdgeInsets(top: 0, leading: 0, bottom: 38, trailing: 14) : EdgeInsets(top: 18, leading: 0, bottom: 0, trailing: 0))
                 }
-                if let n = model.mode.note, !model.isX2D, model.guide == nil { Text(n).font(.ui(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.75)).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8).allowsHitTesting(false) }
             }
             .contentShape(Rectangle())
             .onTapGesture { p in model.tapFocus(CGPoint(x: p.x / size.width, y: p.y / size.height)) }
@@ -60,11 +59,13 @@ struct Level: View {
 /// 原版 FocusBox：四个角的括号，对焦中白色，锁定后变黄，并带一次缩小动画。
 struct FocusBox: View {
     var focusing: Bool
+    /// 取景框较短的一边。原版 I00l 按这个长度的 0.17 取半边，再从 1.3 收到 1.0。
+    var span: CGFloat
     @State private var shrink = false
     var body: some View {
         let color: Color = focusing ? .white : Color(hex: 0xFFD60A)
+        let half = span * 0.17, arm = half * 0.45, box = half * 2 + 4
         Canvas { c, size in
-            let side = min(size.width, size.height), half = side * 0.17 * 1.35, arm = half * 0.45
             let cx = size.width / 2, cy = size.height / 2
             var p = Path()
             func corner(_ x: CGFloat, _ y: CGFloat, _ sx: CGFloat, _ sy: CGFloat) {
@@ -76,8 +77,9 @@ struct FocusBox: View {
             corner(cx + half, cy + half, -1, -1)
             c.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: 1.6, lineCap: .square, lineJoin: .miter))
         }
-        .frame(width: 72, height: 72)
-        .scaleEffect(shrink ? 1 : 1.35).onAppear { withAnimation(.spring(duration: 0.25)) { shrink = true } }
+        .frame(width: box, height: box)
+        .scaleEffect(shrink ? 1 : 1.3)
+        .onAppear { withAnimation(.easeOut(duration: 0.22)) { shrink = true } }
     }
 }
 

@@ -78,34 +78,129 @@ struct FilterPanel: View {
 }
 
 /// 调色板：竖轴 暗 ↔ 亮，横轴 淡 ↔ 浓，范围 -100…100。双击归零。
+/// 拖动时照原版 IIOII：高亮点变大，周围两圈光晕，附近的点阵跟着变亮变大。
 struct PalettePad: View {
+    @Environment(CameraModel.self) private var model
     @Binding var tone: Int
     @Binding var color: Int
+    @State private var motion = PadMotion()
+    @State private var lastTap = Date.distantPast
     var body: some View {
-        GeometryReader { g in
-            let w = g.size.width, h = g.size.height, knob: CGFloat = 7
-            let x = knob + (CGFloat(color) / 100 + 1) / 2 * max(1, w - knob * 2)
-            let y = knob + (1 - CGFloat(tone) / 100) / 2 * max(1, h - knob * 2)
-            ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06))
-                ForEach(0..<5) { r in ForEach(0..<7) { c in Circle().fill(.white.opacity(r == 2 && c == 3 ? 0.6 : 0.22)).frame(width: 3, height: 3).position(x: w * CGFloat(c + 1) / 8, y: h * CGFloat(r + 1) / 6) } }
-                Text(T("Sáng")).position(x: w / 2, y: 8); Text(T("Tối")).position(x: w / 2, y: h - 8)
-                Text(T("Nhạt")).position(x: 16, y: h / 2 - 9); Text(T("Đậm")).position(x: w - 16, y: h / 2 - 9)
-                Circle().fill(Theme.orange).frame(width: knob * 2, height: knob * 2).overlay(Circle().strokeBorder(.white, lineWidth: 2)).position(x: x, y: y)
-                Text("Palette").font(.ui(size: 8, weight: .bold)).opacity(0.4).position(x: w - 22, y: h - 8)
+        GeometryReader { g in padBody(size: g.size) }
+    }
+
+    private func padBody(size: CGSize) -> some View {
+        let w = size.width, h = size.height, pad: CGFloat = 14
+        let target = knobTarget(width: w, height: h, pad: pad)
+        let accent = padAccent()
+        return TimelineView(.animation) { timeline in
+            Canvas { ctx, canvas in
+                motion.step(to: target, now: timeline.date)
+                drawPad(ctx: &ctx, size: canvas, accent: accent)
             }
-            .font(.ui(size: 8.5, weight: .medium)).foregroundStyle(.white.opacity(0.6))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                let nx = clamp((v.location.x - knob) / max(1, w - knob * 2), 0, 1)
-                let ny = clamp((v.location.y - knob) / max(1, h - knob * 2), 0, 1)
-                let c = Int((nx * 2 - 1) * 100), t = Int((1 - ny * 2) * 100)
-                let c2 = abs(c) < 6 ? 0 : c, t2 = abs(t) < 6 ? 0 : t
-                if (c2 == 0) != (color == 0) || (t2 == 0) != (tone == 0) { Haptics.tick() }
-                color = c2; tone = t2
-            })
-            .onTapGesture(count: 2) { color = 0; tone = 0 }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .gesture(drag(width: w, height: h, pad: pad))
+    }
+
+    private func knobTarget(width w: CGFloat, height h: CGFloat, pad: CGFloat) -> CGPoint {
+        CGPoint(x: pad + (CGFloat(color) / 100 + 1) / 2 * max(1, w - pad * 2),
+                y: pad + (1 - CGFloat(tone) / 100) / 2 * max(1, h - pad * 2))
+    }
+
+    private func padAccent() -> Color {
+        guard let s = Filters.swatch(model.settings.look).first else { return Color(hex: 0xE6E6E6) }
+        return Color(.sRGB, red: s.0, green: s.1, blue: s.2)
+    }
+
+    private func drag(width w: CGFloat, height h: CGFloat, pad: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0).onChanged { v in
+            if !motion.held {
+                motion.held = true
+                motion.pressTarget = 1
+                let now = Date()
+                if now.timeIntervalSince(lastTap) < 0.32 { color = 0; tone = 0; Haptics.tick() }
+                lastTap = now
+            }
+            applyDrag(v.location, width: w, height: h, pad: pad)
+        }.onEnded { _ in
+            motion.held = false
+            motion.pressTarget = 0
+        }
+    }
+
+    private func applyDrag(_ p: CGPoint, width w: CGFloat, height h: CGFloat, pad: CGFloat) {
+        let nx = clamp((p.x - pad) / max(1, w - pad * 2), 0, 1)
+        let ny = clamp((p.y - pad) / max(1, h - pad * 2), 0, 1)
+        let c = Int((nx * 2 - 1) * 100), t = Int((1 - ny * 2) * 100)
+        let c2 = abs(c) <= 4 ? 0 : c, t2 = abs(t) <= 4 ? 0 : t
+        if (c2 == 0) != (color == 0) || (t2 == 0) != (tone == 0) { Haptics.tick() }
+        color = c2; tone = t2
+    }
+
+    private func drawPad(ctx: inout GraphicsContext, size: CGSize, accent: Color) {
+        let w = size.width, h = size.height, pad: CGFloat = 14, press = motion.press
+        let rect = CGRect(origin: .zero, size: size)
+        ctx.fill(Path(roundedRect: rect, cornerRadius: 10), with: .linearGradient(Gradient(colors: [Color(hex: 0x6A6A70), accent]), startPoint: .zero, endPoint: CGPoint(x: w, y: 0)))
+        ctx.fill(Path(roundedRect: rect, cornerRadius: 10), with: .linearGradient(Gradient(stops: [.init(color: .white.opacity(0.47), location: 0), .init(color: .clear, location: 0.5), .init(color: .black.opacity(0.67), location: 1)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
+        let knob = motion.shown
+        let reach = (press * 14 + 22)
+        let step = max(1, (w - pad * 2) / 8)
+        let rows = max(1, Int(((h - pad * 2) / step).rounded()))
+        let rowStep = (h - pad * 2) / CGFloat(rows)
+        for r in 0...rows {
+            let y = pad + CGFloat(r) * rowStep
+            for c in 0..<9 {
+                let x = pad + CGFloat(c) * step
+                let dx = x - knob.x, dy = y - knob.y
+                let d2 = (dx * dx + dy * dy) / (reach * reach)
+                let glow = d2 > 9 ? 0 : CGFloat(exp(-Double(d2)))
+                let axis = abs(dx) < step * 0.5 || abs(dy) < rowStep * 0.5
+                var alpha = ((press * 0.6 + 0.4) * glow * 0.65) + 0.3
+                if axis { alpha = max(alpha, 0.62) }
+                var radius = (((press * 0.65 + 0.35) * glow * 1.7) + 1) * 1.15
+                if axis { radius *= 1.2 }
+                ctx.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(.white.opacity(Double(min(1, alpha)))))
+            }
+        }
+        ctx.stroke(Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 10), with: .color(.white.opacity(0.4)), lineWidth: 1)
+        let label = Color.white.opacity(0.6)
+        ctx.draw(Text(T("Sáng")).font(.ui(size: 8)).foregroundStyle(label), at: CGPoint(x: w / 2, y: 8))
+        ctx.draw(Text(T("Tối")).font(.ui(size: 8)).foregroundStyle(label), at: CGPoint(x: w / 2, y: h - 8))
+        ctx.draw(Text(T("Nhạt")).font(.ui(size: 8)).foregroundStyle(label), at: CGPoint(x: 16, y: h / 2 - 9))
+        ctx.draw(Text(T("Đậm")).font(.ui(size: 8)).foregroundStyle(label), at: CGPoint(x: w - 16, y: h / 2 - 9))
+        let radius = press * 7.4 + 3.6
+        if press > 0.01 {
+            ctx.fill(Path(ellipseIn: CGRect(x: knob.x - radius * 2.3, y: knob.y - radius * 2.3, width: radius * 4.6, height: radius * 4.6)), with: .color(.white.opacity(Double(press) * 34 / 255)))
+            ctx.fill(Path(ellipseIn: CGRect(x: knob.x - radius * 1.6, y: knob.y - radius * 1.6, width: radius * 3.2, height: radius * 3.2)), with: .color(.white.opacity(Double(press) * 56 / 255)))
+        }
+        ctx.fill(Path(ellipseIn: CGRect(x: knob.x - radius, y: knob.y - radius, width: radius * 2, height: radius * 2)), with: .color(.white))
+    }
+}
+
+/// 高亮点的跟随和按下放大。原版每帧靠近目标 38%，按下 200ms 弹到最大，松开 280ms 收回。
+final class PadMotion {
+    var shown = CGPoint(x: -1, y: -1)
+    var press: CGFloat = 0
+    var pressTarget: CGFloat = 0
+    var held = false
+    private var last = Date()
+    func step(to target: CGPoint, now: Date) {
+        let dt = CGFloat(min(0.05, now.timeIntervalSince(last)))
+        last = now
+        if shown.x < 0 { shown = target }
+        let follow = 1 - pow(0.62, dt * 60)
+        shown.x += (target.x - shown.x) * follow
+        shown.y += (target.y - shown.y) * follow
+        if abs(target.x - shown.x) < 0.4 && abs(target.y - shown.y) < 0.4 { shown = target }
+        let span: CGFloat = pressTarget > press ? 0.2 : 0.28
+        let delta = dt / span
+        if pressTarget > 0 {
+            press = min(1.18, press + delta * 1.25)
+            if press > 1, pressTarget == 1 { press = max(1, press - delta) }
+        } else {
+            press = max(0, press - delta)
         }
     }
 }

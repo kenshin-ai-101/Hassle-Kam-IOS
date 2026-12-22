@@ -112,7 +112,8 @@ final class CameraModel {
     var ratio: Double { (stop?.ratio ?? 1) * zoom }
     var focal35: Double { Double(stop?.focal35 ?? 24) * zoom }
     var manual: Bool { settings.cam.isManualExposure }
-    var rawAvailable: Bool { engine.supportsRAW && (stop?.factor ?? 1) == 1 }
+    /// 当前物理镜头能否出 Bayer。数码变焦档不是另一颗镜头，RAW 拍摄时会回到该镜头的 1×。
+    var rawAvailable: Bool { engine.supportsRAW }
     var limits: ExposureLimits { engine.exposureLimits() }
     var lutName: String? { settings.look.lutID.flatMap { id in library.luts.first { $0.id == id }?.name } }
     var filterName: String { lutName ?? settings.presetID.flatMap { id in library.presets.first { $0.id == id }?.name } ?? Filters.names[min(settings.look.filter, Filters.names.count - 1)] }
@@ -302,6 +303,10 @@ final class CameraModel {
             return
         }
         if m == .hqRaw, !rawAvailable { say(tr("Ống kính đang chọn không có RAW")); return }
+        if m == .hqRaw, let s = stop, s.factor != 1, let native = stops.first(where: { $0.deviceID == s.deviceID && $0.factor == 1 }) {
+            choose(native)
+            say("RAW 只能在这颗镜头的原始焦段拍摄，已切回去")
+        }
         if m == .pano, isX2D { say(tr("Panorama XPAN chỉ khả dụng ở chế độ XPAN")); return }
         if m == .up, isX2D, settings.wide169 { return }
         if m == .double, old != .normal { say(tr("Phơi sáng kép chỉ dùng ở chế độ ảnh thường: hãy tắt Chụp nhanh / HQ / Night ART / Live Art trước")); return }
@@ -396,7 +401,7 @@ final class CameraModel {
             Sounds.play(.lensClose, settings)
             Task { try? await Task.sleep(for: .milliseconds(450)); Sounds.play(.lensOpen, settings, volume: 0.8) }
         }
-        if mode == .hqRaw, s.factor != 1 { settings.mode = .hq }
+        if mode == .hqRaw, s.factor != 1 { settings.mode = .hq; say("这个焦段不能出 RAW，已改回 LUNA. HQ") }
         Task { do { try await engine.start(stop: s, live: mode == .liveArt); restoreControls() } catch { say(error.localizedDescription) } }
     }
     func setZoom(_ z: Double) { guard !isCapturing else { return }; zoom = clamp(z, 1, 8 / max(1, Double(stop?.factor ?? 1))); syncFinder() }
@@ -491,9 +496,11 @@ final class CameraModel {
         case .hq, .hqRaw, .up: base = CapturePlan.multiFrames(x2d: isX2D, up: up, raw: raw); kind0 = up ? (s.upDeviceISP ? .upDevice : .up) : .hq
         case .liveArt: break
         default:
-            // iOS 没有 Camera2 Extensions。原版在扩展不可用时提示并改走 LUNA.4I：有 RAW 用 RAW 1×，否则多帧合成。
-            if algo == 3 || ((algo == 0 || algo == 1) && !rawAvailable) { base = CapturePlan.normalFrames(x2d: isX2D, iso: iso); kind0 = .burst }
-            else if rawAvailable, algo == 2 || algo == 0 || algo == 1 { base = CapturePlan.normalFrames(x2d: isX2D, iso: iso); kind0 = .burst; raw0 = true }
+            // 原版「自动 / Extensions」优先厂商静帧（MFNR + HDR）。iOS 没有 Camera2 Extensions，
+            // 用质量优先的系统静帧顶上，再由 LUNA 上色。RAW 1× 和连拍只在用户选中时走。
+            if algo == 2, rawAvailable { base = CapturePlan.normalFrames(x2d: isX2D, iso: iso); kind0 = .burst; raw0 = true }
+            else if algo == 2 || algo == 3 { base = CapturePlan.normalFrames(x2d: isX2D, iso: iso); kind0 = .burst }
+            else { kind0 = .device }
             if hdr != nil { base = CapturePlan.hdrBaseFrames(iso: iso); kind0 = .hdr; raw0 = false } }
         let kind = kind0, rawFrames = raw0
         let extra = hdr.map { [$0.midEV, $0.shortEV].filter { $0 < -0.05 } } ?? []
@@ -509,11 +516,22 @@ final class CameraModel {
             if !s.cam.isManualExposure { await engine.lockExposure(seconds: r.seconds, iso: r.iso) }
             defer { if !s.cam.isManualExposure { engine.setAutoExposure(); engine.setBias(s.cam.ev) }; if s.cam.focus == nil { engine.unlockFocus() } }
             if up, s.upDeviceISP { for _ in evs { shots.append(try await engine.capture(.processed)) } }
-            else {
+            else if rawFrames {
+                // Bayer RAW 在 iOS 上只能速度优先，保留包围拍摄
                 var left = evs[...]
                 while !left.isEmpty {
                     let c = Array(left.prefix(max(1, engine.maxBracket))); left = left.dropFirst(c.count)
-                    do { shots.append(try await engine.capture(rawFrames ? .rawBracket(c) : .bracket(c))) } catch { if shots.isEmpty { throw error }; break }
+                    do { shots.append(try await engine.capture(.rawBracket(c))) } catch { if shots.isEmpty { throw error }; break }
+                }
+            } else {
+                // 原版静帧是 TEMPLATE_STILL_CAPTURE、JPEG 95。同一曝光和 HDR 暗帧都一张张质量优先拍，不用速度包围。
+                var locked = Float(0)
+                for ev in evs {
+                    if !s.cam.isManualExposure, abs(ev - locked) >= 0.05 {
+                        await engine.lockExposure(seconds: r.seconds * pow(2, Double(ev)), iso: r.iso)
+                        locked = ev
+                    }
+                    do { shots.append(try await engine.capture(.single(speed: false, flash: .off, raw: false, live: false))) } catch { if shots.isEmpty { throw error }; break }
                 }
             }
         }
